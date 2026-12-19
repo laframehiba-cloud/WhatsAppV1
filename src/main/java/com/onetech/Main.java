@@ -1,21 +1,28 @@
+
 package com.onetech;
 
+import interfacegraphique.LoginView;
 import javafx.application.Application;
 import javafx.scene.Scene;
-import javafx.scene.control.Label;
-import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
 
 public class Main extends Application {
 
     @Override
     public void start(Stage stage) {
-        Label label = new Label("Bienvenue dans WhatsAppV1 !");
-        StackPane root = new StackPane(label);
-        Scene scene = new Scene(root, 400, 300);
 
-        stage.setTitle("WhatsAppV1");
+        LoginView loginView = new LoginView();
+
+        Scene scene = new Scene(loginView, 500, 450);
+
+        // Apply the login CSS stylesheet
+        scene.getStylesheets().add(
+                getClass().getResource("/css/login.css").toExternalForm()
+        );
+
+        stage.setTitle("WhatsAppV1 - Login");
         stage.setScene(scene);
+        stage.setResizable(false);
         stage.show();
     }
 

@@ -1,0 +1,38 @@
+
+.root {
+    -fx-background-color: #F5F0E8;
+    -fx-font-family: "Segoe UI";
+}
+
+.label {
+    -fx-text-fill: #49382F;
+}
+
+.button {
+    -fx-background-color: #80634F;
+    -fx-text-fill: white;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-background-radius: 8px;
+    -fx-cursor: hand;
+    -fx-padding: 10px 20px;
+}
+
+.button:hover {
+    -fx-background-color: #654B3B;
+}
+
+.text-field,
+.password-field {
+    -fx-background-color: white;
+    -fx-border-color: #D8C9B9;
+    -fx-border-radius: 8px;
+    -fx-background-radius: 8px;
+    -fx-padding: 12px;
+    -fx-font-size: 13px;
+}
+
+.text-field:focused,
+.password-field:focused {
+    -fx-border-color: #80634F;
+}
