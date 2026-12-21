@@ -1,57 +1,110 @@
 
 package medias;
 
+import nu.pattern.OpenCV;
+
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
 import org.opencv.imgcodecs.Imgcodecs;
+import org.opencv.videoio.Videoio;
 
 public class VideoCapture {
 
     private org.opencv.videoio.VideoCapture camera;
     private boolean capturing;
 
+    // Démarrer la caméra
     public void startCapture() {
-        System.loadLibrary(org.opencv.core.Core.NATIVE_LIBRARY_NAME);
 
-        camera = new org.opencv.videoio.VideoCapture(0);
-
-        if (!camera.isOpened()) {
-            throw new RuntimeException("Impossible d'ouvrir la caméra");
+        if (capturing) {
+            return;
         }
 
-        capturing = true;
+        try {
+            // Charger OpenCV
+            OpenCV.loadLocally();
+
+            // Ouvrir la caméra par défaut
+            camera = new org.opencv.videoio.VideoCapture(0);
+
+            if (!camera.isOpened()) {
+                camera.release();
+                camera = null;
+
+                throw new RuntimeException(
+                        "Impossible d'ouvrir la caméra."
+                );
+            }
+
+            // Définir le format de l'image
+            camera.set(Videoio.CAP_PROP_FRAME_WIDTH, 640);
+            camera.set(Videoio.CAP_PROP_FRAME_HEIGHT, 480);
+
+            capturing = true;
+
+            System.out.println("Caméra démarrée.");
+
+        } catch (Exception e) {
+
+            stopCapture();
+
+            throw new RuntimeException(
+                    "Erreur lors du démarrage de la caméra : "
+                            + e.getMessage(), e
+            );
+        }
     }
 
+    // Capturer une image
     public byte[] captureFrame() {
-        if (!capturing || camera == null) {
+
+        if (!capturing || camera == null || !camera.isOpened()) {
             return new byte[0];
         }
 
         Mat frame = new Mat();
-
-        if (!camera.read(frame)) {
-            frame.release();
-            return new byte[0];
-        }
-
         MatOfByte buffer = new MatOfByte();
 
-        Imgcodecs.imencode(".jpg", frame, buffer);
+        try {
+            // Lire une image depuis la caméra
+            if (!camera.read(frame) || frame.empty()) {
+                return new byte[0];
+            }
 
-        byte[] imageData = buffer.toArray();
+            // Convertir l'image en JPEG
+            boolean success = Imgcodecs.imencode(
+                    ".jpg",
+                    frame,
+                    buffer
+            );
 
-        frame.release();
-        buffer.release();
+            if (!success) {
+                return new byte[0];
+            }
 
-        return imageData;
+            return buffer.toArray();
+
+        } finally {
+            frame.release();
+            buffer.release();
+        }
     }
 
+    // Arrêter la caméra
     public void stopCapture() {
+
         capturing = false;
 
         if (camera != null) {
             camera.release();
             camera = null;
         }
+
+        System.out.println("Caméra arrêtée.");
+    }
+
+    // Vérifier si la caméra fonctionne
+    public boolean isCapturing() {
+        return capturing;
     }
 }

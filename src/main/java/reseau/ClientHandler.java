@@ -3,23 +3,41 @@ package reseau;
 
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.net.Socket;
 
 public class ClientHandler implements Runnable {
 
-    private Socket clientSocket;
+    private final Socket clientSocket;
+    private final ClientManager clientManager;
+
     private DataInputStream input;
     private DataOutputStream output;
 
+    private volatile boolean running;
+
+    private String username;
+
+    // Constructeur conservé pour compatibilité
     public ClientHandler(Socket clientSocket) {
+        this(clientSocket, null);
+    }
+
+    // Constructeur avec le gestionnaire des clients
+    public ClientHandler(Socket clientSocket, ClientManager clientManager) {
+
         this.clientSocket = clientSocket;
+        this.clientManager = clientManager;
 
         try {
             input = new DataInputStream(clientSocket.getInputStream());
             output = new DataOutputStream(clientSocket.getOutputStream());
 
+            running = true;
+
         } catch (IOException e) {
+            closeConnection();
             throw new RuntimeException(
                     "Erreur d'initialisation du client", e
             );
@@ -29,19 +47,19 @@ public class ClientHandler implements Runnable {
     @Override
     public void run() {
 
+        System.out.println("Gestion du client démarrée.");
+
         try {
-            while (!clientSocket.isClosed()) {
+            while (running && !clientSocket.isClosed()) {
 
                 String type = input.readUTF();
-
                 int length = input.readInt();
 
                 if (length < 0 || length > 10_000_000) {
-                    throw new IOException("Taille de paquet invalide");
+                    throw new IOException("Taille de paquet invalide.");
                 }
 
                 byte[] payload = new byte[length];
-
                 input.readFully(payload);
 
                 Packet packet = new Packet(
@@ -53,28 +71,37 @@ public class ClientHandler implements Runnable {
                         "Paquet reçu : " + packet.getType()
                 );
 
-                // Traitement du paquet à ajouter
-                // lors de l'intégration avec les services.
+                // Le traitement des paquets sera ajouté ensuite.
             }
 
-        } catch (IOException e) {
-            System.out.println("Client déconnecté.");
+        } catch (EOFException e) {
+            System.out.println("Le client a fermé sa connexion.");
 
-        } catch (IllegalArgumentException e) {
-            System.out.println("Type de paquet inconnu.");
+        } catch (IOException | IllegalArgumentException e) {
+            if (running) {
+                System.out.println(
+                        "Erreur de communication : " + e.getMessage()
+                );
+            }
 
         } finally {
-            try {
-                clientSocket.close();
-            } catch (IOException e) {
-                System.out.println("Erreur de fermeture du client.");
-            }
+            closeConnection();
+            System.out.println("Gestion du client terminée.");
         }
     }
 
     public synchronized void send(Packet packet) {
+
+        if (packet == null || !running || clientSocket.isClosed()) {
+            return;
+        }
+
         try {
             byte[] payload = packet.getPayload();
+
+            if (payload.length > 10_000_000) {
+                throw new IOException("Paquet trop volumineux.");
+            }
 
             output.writeUTF(packet.getType().name());
             output.writeInt(payload.length);
@@ -82,7 +109,48 @@ public class ClientHandler implements Runnable {
             output.flush();
 
         } catch (IOException e) {
-            System.out.println("Erreur lors de l'envoi au client.");
+            System.out.println(
+                    "Erreur lors de l'envoi : " + e.getMessage()
+            );
+            closeConnection();
+        }
+    }
+
+    public String getUsername() {
+        return username;
+    }
+
+    public void closeConnection() {
+
+        running = false;
+
+        if (clientManager != null && username != null) {
+            clientManager.unregister(username, this);
+            username = null;
+        }
+
+        try {
+            if (input != null) {
+                input.close();
+            }
+        } catch (IOException e) {
+            System.out.println("Erreur de fermeture du flux d'entrée.");
+        }
+
+        try {
+            if (output != null) {
+                output.close();
+            }
+        } catch (IOException e) {
+            System.out.println("Erreur de fermeture du flux de sortie.");
+        }
+
+        try {
+            if (clientSocket != null && !clientSocket.isClosed()) {
+                clientSocket.close();
+            }
+        } catch (IOException e) {
+            System.out.println("Erreur de fermeture du socket.");
         }
     }
 }
