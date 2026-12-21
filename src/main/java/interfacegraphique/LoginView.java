@@ -8,6 +8,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
+import javafx.stage.Stage;
 
 public class LoginView extends VBox {
 
@@ -36,13 +37,20 @@ public class LoginView extends VBox {
 
         loginButton.setOnAction(event -> {
 
-            String username = usernameField.getText();
+            String username = usernameField.getText().trim();
             String password = passwordField.getText();
 
             if (username.isEmpty() || password.isEmpty()) {
                 messageLabel.setText("Please fill in all fields.");
             } else {
-                messageLabel.setText("Welcome, " + username + "!");
+
+                ChatView chatView = new ChatView();
+
+                Stage stage = (Stage) getScene().getWindow();
+
+                stage.setScene(new javafx.scene.Scene(chatView, 900, 600));
+                stage.setTitle("WhatsAppV1 - " + username);
+                stage.centerOnScreen();
             }
         });
 
