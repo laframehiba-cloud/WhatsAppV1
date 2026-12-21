@@ -1,123 +1,249 @@
+
 package interfacegraphique;
 
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.ListView;
-import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.VBox;
 import javafx.scene.Scene;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
 
 public class ChatView extends BorderPane {
 
-    private ListView<String> usersList;
+    private VBox conversationsList;
     private VBox messagesBox;
     private TextField messageField;
 
+    private Label contactName;
+    private Label contactStatus;
+    private Label headerInitials;
+
     public ChatView() {
 
-        // LEFT SIDEBAR: Connected users
-        Label usersTitle = new Label("Contacts");
-        usersTitle.setStyle("-fx-font-size: 20px; -fx-font-weight: bold;");
+        // LEFT SIDEBAR
+        VBox sidebar = new VBox(15);
+        sidebar.setPadding(new Insets(20));
+        sidebar.setPrefWidth(290);
+        sidebar.setStyle("-fx-background-color: #f7f9f8;");
 
-        usersList = new ListView<>();
-        usersList.setPlaceholder(new Label("No users connected"));
+        Label appTitle = new Label("WhatsAppV1");
+        appTitle.setStyle(
+                "-fx-font-size: 25px;" +
+                        "-fx-font-weight: bold;" +
+                        "-fx-text-fill: #128C7E;"
+        );
 
-        VBox sidebar = new VBox(15, usersTitle, usersList);
-        sidebar.setPadding(new Insets(15));
-        sidebar.setPrefWidth(220);
-        sidebar.setStyle("-fx-background-color: #f0f0f0;");
+        TextField searchField = new TextField();
+        searchField.setPromptText("Search conversations...");
 
-        // TOP: Conversation header
-        Label conversationTitle = new Label("WhatsAppV1");
-        conversationTitle.setStyle("-fx-font-size: 22px; -fx-font-weight: bold;");
+        Label conversationTitle = new Label("Messages");
+        conversationTitle.setStyle(
+                "-fx-font-size: 18px; -fx-font-weight: bold;"
+        );
 
-        Label statusLabel = new Label("Select a contact to start chatting");
-        Button callButton = new Button("Start Call");
+        conversationsList = new VBox(12);
+
+        ScrollPane contactsScroll = new ScrollPane(conversationsList);
+        contactsScroll.setFitToWidth(true);
+        contactsScroll.setStyle("-fx-background-color: transparent;");
+        VBox.setVgrow(contactsScroll, Priority.ALWAYS);
+
         Button logoutButton = new Button("Logout");
+        logoutButton.setMaxWidth(Double.MAX_VALUE);
 
-        callButton.setOnAction(event -> {
-            CallView callView = new CallView("Hiba");
-
-            Stage stage = (Stage) getScene().getWindow();
-
-            stage.setScene(new Scene(callView, 500, 450));
-            stage.setTitle("WhatsAppV1 - Call");
-        });
         logoutButton.setOnAction(event -> {
-            LoginView loginView = new LoginView();
-
             Stage stage = (Stage) getScene().getWindow();
-
-            stage.setScene(new Scene(loginView, 500, 450));
+            stage.setScene(new Scene(new LoginView(), 500, 450));
             stage.setTitle("WhatsAppV1 - Login");
         });
 
-        VBox titleArea = new VBox(5, conversationTitle, statusLabel);
+        sidebar.getChildren().addAll(
+                appTitle, searchField, conversationTitle,
+                contactsScroll, logoutButton
+        );
 
-        HBox header = new HBox(15, titleArea, callButton, logoutButton);
+        // SAMPLE CONVERSATIONS
+        addConversation("Hiba", "Hey! How are you?", "00:45", "H", true);
+        addConversation("Sara", "See you tomorrow!", "Yesterday", "S", false);
+        addConversation("Youssef", "Send me the file.", "Yesterday", "Y", true);
+        addConversation("Amal", "Thank you ❤️", "Monday", "A", false);
+        addConversation("Adam", "Let's talk later.", "Sunday", "A", false);
+
+        searchField.textProperty().addListener((obs, oldValue, newValue) -> {
+            String search = newValue.toLowerCase();
+
+            for (var node : conversationsList.getChildren()) {
+                if (node instanceof HBox row) {
+                    String name = (String) row.getUserData();
+                    row.setVisible(name.toLowerCase().contains(search));
+                    row.setManaged(row.isVisible());
+                }
+            }
+        });
+
+        // CHAT HEADER
+        Circle avatarCircle = new Circle(23, Color.web("#128C7E"));
+        headerInitials = new Label("H");
+        headerInitials.setStyle(
+                "-fx-text-fill: white; -fx-font-weight: bold;"
+        );
+
+        StackPane avatar = new StackPane(avatarCircle, headerInitials);
+
+        contactName = new Label("Hiba");
+        contactName.setStyle(
+                "-fx-font-size: 18px; -fx-font-weight: bold;"
+        );
+
+        contactStatus = new Label("Online");
+        contactStatus.setStyle("-fx-text-fill: #128C7E;");
+
+        VBox contactInfo = new VBox(4, contactName, contactStatus);
+        HBox profile = new HBox(12, avatar, contactInfo);
+        profile.setAlignment(Pos.CENTER_LEFT);
+
+        Button phoneButton = new Button("☎");
+        phoneButton.setTooltip(new Tooltip("Voice call"));
+
+        Button videoButton = new Button("▣");
+        videoButton.setTooltip(new Tooltip("Video call"));
+
+        Button callButton = new Button("Start Call");
+        callButton.setOnAction(event -> openCall());
+
+        phoneButton.setOnAction(event -> openCall());
+        videoButton.setOnAction(event -> openCall());
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        HBox header = new HBox(
+                15, profile, spacer, phoneButton, videoButton, callButton
+        );
         header.setPadding(new Insets(15));
         header.setAlignment(Pos.CENTER_LEFT);
+        header.setStyle("-fx-background-color: white;");
 
-        HBox.setHgrow(titleArea, Priority.ALWAYS);
-        header.setPadding(new Insets(15));
-        header.setStyle("-fx-background-color: #ffffff;");
+        // MESSAGES AREA
+        messagesBox = new VBox(12);
+        messagesBox.setPadding(new Insets(20));
 
-        // CENTER: Messages area
-        messagesBox = new VBox(10);
-        messagesBox.setPadding(new Insets(15));
+        ScrollPane messagesScroll = new ScrollPane(messagesBox);
+        messagesScroll.setFitToWidth(true);
+        VBox.setVgrow(messagesScroll, Priority.ALWAYS);
 
-        ScrollPane scrollPane = new ScrollPane(messagesBox);
-        scrollPane.setFitToWidth(true);
-        scrollPane.setStyle("-fx-background-color: white;");
+        // MESSAGE INPUT
+        Button attachmentButton = new Button("+");
+        attachmentButton.setTooltip(new Tooltip("Attach a file"));
 
-        // BOTTOM: Message input and Send button
+        Button emojiButton = new Button("☺");
+        emojiButton.setTooltip(new Tooltip("Emoji"));
+
         messageField = new TextField();
         messageField.setPromptText("Type a message...");
-
-        Button sendButton = new Button("Send");
-
-        HBox inputArea = new HBox(10, messageField, sendButton);
-        inputArea.setPadding(new Insets(15));
-        inputArea.setAlignment(Pos.CENTER);
         HBox.setHgrow(messageField, Priority.ALWAYS);
 
-        // Send message (local preview for now)
+        Button sendButton = new Button("Send");
+        sendButton.setStyle(
+                "-fx-background-color: #128C7E; -fx-text-fill: white;"
+        );
+
         sendButton.setOnAction(event -> sendMessage());
         messageField.setOnAction(event -> sendMessage());
 
-        VBox chatArea = new VBox(header, scrollPane, inputArea);
-        VBox.setVgrow(scrollPane, Priority.ALWAYS);
+        HBox inputArea = new HBox(
+                10, attachmentButton, emojiButton, messageField, sendButton
+        );
+        inputArea.setAlignment(Pos.CENTER);
+        inputArea.setPadding(new Insets(15));
+        inputArea.setStyle("-fx-background-color: white;");
 
-        // Main layout
+        VBox chatArea = new VBox(header, messagesScroll, inputArea);
+        VBox.setVgrow(messagesScroll, Priority.ALWAYS);
+
         setLeft(sidebar);
         setCenter(chatArea);
-        setPrefSize(900, 600);
+        setPrefSize(1000, 650);
+
+        setStyle("-fx-background-color: #eaf0ed;");
+    }
+
+    private void addConversation(
+            String name, String preview, String time,
+            String initials, boolean online) {
+
+        Circle circle = new Circle(23, Color.web("#128C7E"));
+        Label initialLabel = new Label(initials);
+        initialLabel.setStyle(
+                "-fx-text-fill: white; -fx-font-weight: bold;"
+        );
+
+        StackPane avatar = new StackPane(circle, initialLabel);
+
+        Label nameLabel = new Label(name);
+        nameLabel.setStyle("-fx-font-weight: bold; -fx-font-size: 14px;");
+
+        Label previewLabel = new Label(preview);
+        previewLabel.setStyle("-fx-text-fill: #777777;");
+
+        Label timeLabel = new Label(time);
+        timeLabel.setStyle("-fx-font-size: 10px; -fx-text-fill: #777777;");
+
+        VBox details = new VBox(5, nameLabel, previewLabel);
+        HBox.setHgrow(details, Priority.ALWAYS);
+
+        VBox timeBox = new VBox(timeLabel);
+        timeBox.setAlignment(Pos.TOP_RIGHT);
+
+        HBox row = new HBox(10, avatar, details, timeBox);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setPadding(new Insets(10));
+        row.setUserData(name);
+        row.setStyle(
+                "-fx-background-color: white;" +
+                        "-fx-background-radius: 12;"
+        );
+
+        row.setOnMouseClicked(event -> {
+            contactName.setText(name);
+            headerInitials.setText(initials);
+            contactStatus.setText(online ? "Online" : "Offline");
+            contactStatus.setStyle(
+                    online ? "-fx-text-fill: #128C7E;"
+                            : "-fx-text-fill: #888888;"
+            );
+            messagesBox.getChildren().clear();
+        });
+
+        conversationsList.getChildren().add(row);
     }
 
     private void sendMessage() {
-
         String content = messageField.getText().trim();
 
-        if (content.isEmpty()) {
-            return;
-        }
+        if (content.isEmpty()) return;
 
-        Label messageLabel = new Label("You: " + content);
-        messageLabel.setPadding(new Insets(10));
-        messageLabel.setStyle(
+        Label message = new Label(content);
+        message.setPadding(new Insets(10));
+        message.setStyle(
                 "-fx-background-color: #dcf8c6;" +
-                        "-fx-background-radius: 10;"
+                        "-fx-background-radius: 12;"
         );
 
-        messagesBox.getChildren().add(messageLabel);
+        HBox messageRow = new HBox(message);
+        messageRow.setAlignment(Pos.CENTER_RIGHT);
 
+        messagesBox.getChildren().add(messageRow);
         messageField.clear();
+    }
+
+    private void openCall() {
+        Stage stage = (Stage) getScene().getWindow();
+        stage.setScene(new Scene(
+                new CallView(contactName.getText()), 500, 450
+        ));
+        stage.setTitle("WhatsAppV1 - Call");
     }
 }
