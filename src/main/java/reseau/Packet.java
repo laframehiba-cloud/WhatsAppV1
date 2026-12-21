@@ -3,12 +3,19 @@ package reseau;
 
 public class Packet {
 
-    private PacketType type;
-    private byte[] payload;
+    private final PacketType type;
+    private final byte[] payload;
 
     public Packet(PacketType type, byte[] payload) {
+
+        if (type == null) {
+            throw new IllegalArgumentException(
+                    "Le type du paquet ne peut pas être null."
+            );
+        }
+
         this.type = type;
-        this.payload = payload;
+        this.payload = payload == null ? new byte[0] : payload.clone();
     }
 
     public PacketType getType() {
@@ -16,6 +23,7 @@ public class Packet {
     }
 
     public byte[] getPayload() {
-        return payload;
+        return payload.clone();
     }
 }
+

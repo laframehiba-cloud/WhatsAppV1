@@ -7,15 +7,19 @@ import java.net.Socket;
 
 public class ChatServer {
 
-    private int port;
+    private final int port;
+    private final ClientManager clientManager;
+
     private ServerSocket serverSocket;
-    private boolean running;
+    private volatile boolean running;
 
     public ChatServer() {
         this.port = 5000;
+        this.clientManager = new ClientManager();
     }
 
     public void start() {
+
         try {
             serverSocket = new ServerSocket(port);
             running = true;
@@ -25,23 +29,40 @@ public class ChatServer {
             acceptClients();
 
         } catch (IOException e) {
-            System.out.println("Erreur du serveur : " + e.getMessage());
+
+            if (running) {
+                System.out.println(
+                        "Erreur du serveur : " + e.getMessage()
+                );
+            }
+
+        } finally {
+            stop();
         }
     }
 
-    public void acceptClients() {
+    private void acceptClients() {
+
         while (running) {
+
             try {
                 Socket clientSocket = serverSocket.accept();
 
-                System.out.println("Nouveau client connecté.");
+                System.out.println(
+                        "Nouveau client connecté : "
+                                + clientSocket.getInetAddress()
+                );
 
-                ClientHandler handler = new ClientHandler(clientSocket);
+                ClientHandler handler = new ClientHandler(
+                        clientSocket,
+                        clientManager
+                );
 
                 Thread thread = new Thread(handler);
                 thread.start();
 
             } catch (IOException e) {
+
                 if (running) {
                     System.out.println(
                             "Erreur lors de l'acceptation du client : "
@@ -53,14 +74,29 @@ public class ChatServer {
     }
 
     public void stop() {
+
         running = false;
 
         try {
             if (serverSocket != null && !serverSocket.isClosed()) {
                 serverSocket.close();
             }
+
         } catch (IOException e) {
-            System.out.println("Erreur lors de l'arrêt du serveur.");
+            System.out.println(
+                    "Erreur lors de l'arrêt du serveur : " + e.getMessage()
+            );
         }
+
+        System.out.println("Serveur arrêté.");
+    }
+
+    public ClientManager getClientManager() {
+        return clientManager;
+    }
+
+    public static void main(String[] args) {
+        ChatServer server = new ChatServer();
+        server.start();
     }
 }
