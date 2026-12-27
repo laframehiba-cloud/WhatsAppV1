@@ -9,6 +9,10 @@ public class ClientManager {
 
     private final ConcurrentHashMap<String, ClientHandler> clients =
             new ConcurrentHashMap<>();
+    private final GroupRegistry groupRegistry = new GroupRegistry();
+    private final MeetingRegistry meetingRegistry = new MeetingRegistry();
+    private final CallRegistry callRegistry = new CallRegistry();
+    private volatile int mediaPort = 5001;
 
     // Enregistrer un utilisateur connecté
     public void register(String username, ClientHandler handler) {
@@ -19,9 +23,21 @@ public class ClientManager {
             );
         }
 
-        clients.put(username, handler);
+        if (!registerIfAbsent(username, handler)) {
+            throw new IllegalStateException("Ce nom d'utilisateur est déjà utilisé.");
+        }
 
         System.out.println(username + " est connecté.");
+    }
+
+    /** Atomically registers a username only when it is not already connected. */
+    public boolean registerIfAbsent(String username, ClientHandler handler) {
+        if (username == null || username.isBlank() || handler == null) {
+            throw new IllegalArgumentException(
+                    "Nom d'utilisateur ou client invalide."
+            );
+        }
+        return clients.putIfAbsent(username, handler) == null;
     }
 
     // Supprimer un utilisateur déconnecté
@@ -60,6 +76,35 @@ public class ClientManager {
         for (ClientHandler handler : clients.values()) {
             handler.send(packet);
         }
+    }
+
+    public void broadcastToUsers(List<String> usernames, Packet packet) {
+        if (usernames == null || packet == null) {
+            return;
+        }
+        for (String username : usernames) {
+            sendToUser(username, packet);
+        }
+    }
+
+    public GroupRegistry getGroupRegistry() {
+        return groupRegistry;
+    }
+
+    public MeetingRegistry getMeetingRegistry() {
+        return meetingRegistry;
+    }
+
+    public CallRegistry getCallRegistry() {
+        return callRegistry;
+    }
+
+    public int getMediaPort() {
+        return mediaPort;
+    }
+
+    void setMediaPort(int mediaPort) {
+        this.mediaPort = mediaPort;
     }
 
     // Récupérer la liste des utilisateurs connectés

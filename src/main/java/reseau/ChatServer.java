@@ -8,13 +8,24 @@ import java.net.Socket;
 public class ChatServer {
 
     private final int port;
+    private final int mediaPort;
     private final ClientManager clientManager;
 
-    private ServerSocket serverSocket;
+    private volatile ServerSocket serverSocket;
+    private volatile MediaRelay mediaRelay;
     private volatile boolean running;
 
     public ChatServer() {
-        this.port = 5000;
+        this(5000, 5001);
+    }
+
+    /** Creates a server with configurable ports, useful for local integration tests. */
+    public ChatServer(int port, int mediaPort) {
+        if (port < 0 || port > 65535 || mediaPort < 0 || mediaPort > 65535) {
+            throw new IllegalArgumentException("Port serveur invalide.");
+        }
+        this.port = port;
+        this.mediaPort = mediaPort;
         this.clientManager = new ClientManager();
     }
 
@@ -22,19 +33,18 @@ public class ChatServer {
 
         try {
             serverSocket = new ServerSocket(port);
+            mediaRelay = new MediaRelay(clientManager.getMeetingRegistry(), mediaPort);
+            mediaRelay.start();
+            clientManager.setMediaPort(mediaRelay.getPort());
             running = true;
 
-            System.out.println("Serveur démarré sur le port " + port);
+            System.out.println("Serveur démarré sur le port " + getPort());
 
             acceptClients();
 
         } catch (IOException e) {
 
-            if (running) {
-                System.out.println(
-                        "Erreur du serveur : " + e.getMessage()
-                );
-            }
+            System.out.println("Erreur du serveur : " + e.getMessage());
 
         } finally {
             stop();
@@ -77,6 +87,10 @@ public class ChatServer {
 
         running = false;
 
+        if (mediaRelay != null) {
+            mediaRelay.close();
+        }
+
         try {
             if (serverSocket != null && !serverSocket.isClosed()) {
                 serverSocket.close();
@@ -93,6 +107,14 @@ public class ChatServer {
 
     public ClientManager getClientManager() {
         return clientManager;
+    }
+
+    public int getPort() {
+        return serverSocket == null ? port : serverSocket.getLocalPort();
+    }
+
+    public int getMediaPort() {
+        return mediaRelay == null ? mediaPort : mediaRelay.getPort();
     }
 
     public static void main(String[] args) {

@@ -11,7 +11,7 @@ import org.opencv.videoio.Videoio;
 public class VideoCapture {
 
     private org.opencv.videoio.VideoCapture camera;
-    private boolean capturing;
+    private volatile boolean capturing;
 
     // Démarrer la caméra
     public void startCapture() {
