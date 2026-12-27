@@ -14,8 +14,14 @@ public class CallView extends VBox {
     private Label statusLabel;
     private Button startButton;
     private Button endButton;
+    private final Runnable returnToChat;
 
     public CallView(String contactName) {
+        this(contactName, null);
+    }
+
+    public CallView(String contactName, Runnable returnToChat) {
+        this.returnToChat = returnToChat;
 
         Label title = new Label("WhatsAppV1 Call");
         title.setStyle("-fx-font-size: 26px; -fx-font-weight: bold;");
@@ -51,12 +57,14 @@ public class CallView extends VBox {
         Button backButton = new Button("Back to Chat");
 
         backButton.setOnAction(event -> {
-            ChatView chatView = new ChatView();
-
-            Stage stage = (Stage) getScene().getWindow();
-
-            stage.setScene(new Scene(chatView, 900, 600));
-            stage.setTitle("WhatsAppV1 - Chat");
+            if (this.returnToChat != null) {
+                this.returnToChat.run();
+            } else {
+                ChatView chatView = new ChatView();
+                Stage stage = (Stage) getScene().getWindow();
+                stage.setScene(new Scene(chatView, 900, 600));
+                stage.setTitle("WhatsAppV1 - Chat");
+            }
         });
 
         setAlignment(Pos.CENTER);
