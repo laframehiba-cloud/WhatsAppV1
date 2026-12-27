@@ -1,6 +1,8 @@
 
 package reseau;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.function.Consumer;
 
 public class ChatClient {
@@ -32,6 +34,28 @@ public class ChatClient {
         }
 
         connection.send(packet);
+    }
+
+    // Envoyer un fichier à un utilisateur
+    public void sendFile(Path filePath, String recipient) {
+
+        if (!isConnected()) {
+            throw new IllegalStateException(
+                    "Le client n'est pas connecté au serveur."
+            );
+        }
+
+        Packet packet = FileTransfer.prepareFile(
+                filePath,
+                recipient
+        );
+
+        send(packet);
+
+        System.out.println(
+                "Fichier envoyé au serveur : "
+                        + filePath.getFileName()
+        );
     }
 
     // Recevoir un paquet
@@ -74,6 +98,26 @@ public class ChatClient {
                 try {
                     Packet packet = receive();
 
+                    // Si un fichier arrive, l'enregistrer
+                    if (packet.getType() == PacketType.FILE_MESSAGE) {
+
+                        try {
+                            Path receivedFile =
+                                    FileTransfer.receiveFile(packet);
+
+                            System.out.println(
+                                    "Fichier enregistré : " + receivedFile
+                            );
+
+                        } catch (IOException e) {
+                            System.out.println(
+                                    "Erreur lors de l'enregistrement du fichier : "
+                                            + e.getMessage()
+                            );
+                        }
+                    }
+
+                    // Transmettre le paquet au gestionnaire
                     onPacketReceived.accept(packet);
 
                 } catch (RuntimeException e) {
