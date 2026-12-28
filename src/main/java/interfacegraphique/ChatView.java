@@ -12,6 +12,8 @@ import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
+import javafx.scene.shape.SVGPath;
+import javafx.scene.Group;
 import javafx.stage.Stage;
 import javafx.stage.FileChooser;
 import reseau.ChatClient;
@@ -58,6 +60,12 @@ public class ChatView extends BorderPane {
     private Label contactName;
     private Label contactStatus;
     private Label headerInitials;
+    private Group headerGroupIcon;
+    private Button groupInfoButton;
+    private Button phoneButton;
+    private Button videoButton;
+    private GroupCreation pendingGroup;
+    private String groupToSelect;
     private Label connectionStatus;
     private ScrollPane messagesScroll;
     private String selectedUser;
@@ -182,7 +190,9 @@ public class ChatView extends BorderPane {
         Circle avatarCircle = new Circle(23, Color.web("#3f55d4"));
         headerInitials = new Label("?");
         headerInitials.getStyleClass().add("avatar-text");
-        StackPane avatar = new StackPane(avatarCircle, headerInitials);
+        headerGroupIcon = groupGlyph(23);
+        headerGroupIcon.setVisible(false);
+        StackPane avatar = new StackPane(avatarCircle, headerInitials, headerGroupIcon);
         contactName = new Label("Select a chat");
         contactName.getStyleClass().add("contact-title");
         contactStatus = new Label("Choose a conversation or an online user");
@@ -191,8 +201,13 @@ public class ChatView extends BorderPane {
         HBox profile = new HBox(12, avatar, contactInfo);
         profile.setAlignment(Pos.CENTER_LEFT);
 
-        Button phoneButton = new Button("Audio");
-        Button videoButton = new Button("Video");
+        phoneButton = new Button("Audio");
+        videoButton = new Button("Video");
+        groupInfoButton = new Button("Group info");
+        groupInfoButton.getStyleClass().add("secondary-button");
+        groupInfoButton.setOnAction(event -> showGroupInfo());
+        groupInfoButton.setVisible(false);
+        groupInfoButton.managedProperty().bind(groupInfoButton.visibleProperty());
         phoneButton.getStyleClass().add("secondary-button");
         videoButton.getStyleClass().add("secondary-button");
         phoneButton.setTooltip(new Tooltip("Voice call"));
@@ -201,7 +216,7 @@ public class ChatView extends BorderPane {
         videoButton.setOnAction(event -> openCall("VIDEO"));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(10, profile, spacer, phoneButton, videoButton);
+        HBox header = new HBox(10, profile, spacer, phoneButton, videoButton, groupInfoButton);
         header.getStyleClass().add("chat-header");
         header.setAlignment(Pos.CENTER_LEFT);
 
@@ -330,11 +345,15 @@ public class ChatView extends BorderPane {
     }
 
     private HBox createGroupRow(GroupInfo group) {
-        Label name = new Label("Group: " + group.name());
-        name.setStyle("-fx-font-weight: bold;");
-        HBox row = new HBox(name);
+        StackPane avatar = new StackPane(new Circle(23, Color.web("#5965a8")), groupGlyph(22));
+        Label name = new Label(group.name());
+        name.getStyleClass().add("row-title");
+        int count = group.memberNames().size();
+        Label members = new Label(count + (count == 1 ? " member" : " members"));
+        members.getStyleClass().add("muted-text");
+        HBox row = new HBox(10, avatar, new VBox(5, name, members));
         row.setAlignment(Pos.CENTER_LEFT);
-        row.setPadding(new Insets(15));
+        row.setPadding(new Insets(10));
         row.setUserData(group);
         row.getStyleClass().add("contact-row");
         if (group.id().equals(selectedGroupId)) row.getStyleClass().add("selected-row");
@@ -348,6 +367,56 @@ public class ChatView extends BorderPane {
                     new ContextMenu(add, remove).show(row, event.getScreenX(), event.getScreenY()));
         }
         return row;
+    }
+
+    private static Group groupGlyph(double size) {
+        SVGPath people = new SVGPath();
+        people.setContent("M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3z "
+                + "M8 11c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3z "
+                + "M8 13c-2.33 0-7 1.17-7 3.5V19h12v-2.5c0-1.04.5-1.94 1.3-2.68C12.56 13.3 9.55 13 8 13z "
+                + "M16 13c-.4 0-.9.03-1.4.1 1.5.95 2.4 2.1 2.4 3.4V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z");
+        people.setFill(Color.WHITE);
+        people.setScaleX(size / 24);
+        people.setScaleY(size / 24);
+        return new Group(people);
+    }
+
+    private void setGroupHeader(boolean group) {
+        headerGroupIcon.setVisible(group);
+        headerInitials.setVisible(!group);
+        groupInfoButton.setVisible(group);
+        phoneButton.setVisible(!group);
+        videoButton.setVisible(!group);
+        phoneButton.setManaged(!group);
+        videoButton.setManaged(!group);
+    }
+
+    private void showGroupInfo() {
+        GroupInfo group = groups.get(selectedGroupId);
+        if (group == null) return;
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle("Group info");
+        dialog.setHeaderText(group.name() + " · " + group.memberNames().size() + " members");
+        VBox members = new VBox(8);
+        for (String member : group.memberNames()) {
+            members.getChildren().add(new Label(member + (member.equals(group.owner()) ? " (owner)" : "")));
+        }
+        ScrollPane scroll = new ScrollPane(members);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(160);
+        dialog.getDialogPane().setContent(scroll);
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        if (username != null && username.equals(group.owner())) {
+            ButtonType add = new ButtonType("Add member", ButtonBar.ButtonData.LEFT);
+            ButtonType remove = new ButtonType("Remove member", ButtonBar.ButtonData.LEFT);
+            dialog.getDialogPane().getButtonTypes().addAll(add, remove);
+            dialog.showAndWait().ifPresent(result -> {
+                if (result == add) changeGroupMember(group, true);
+                else if (result == remove) changeGroupMember(group, false);
+            });
+        } else {
+            dialog.showAndWait();
+        }
     }
 
     private void changeGroupMember(GroupInfo group, boolean add) {
@@ -376,9 +445,11 @@ public class ChatView extends BorderPane {
     private void selectGroup(GroupInfo group) {
         selectedUser = null;
         selectedGroupId = group.id();
+        setGroupHeader(true);
         contactName.setText(group.name());
         headerInitials.setText(initials(group.name()));
-        contactStatus.setText(group.memberNames().size() + " members");
+        int count = group.memberNames().size();
+        contactStatus.setText(count + (count == 1 ? " member" : " members"));
         contactStatus.getStyleClass().setAll("muted-text");
         chatsTab.setSelected(true);
         refreshContactList();
@@ -399,6 +470,7 @@ public class ChatView extends BorderPane {
 
     private void selectUser(String user) {
         selectedGroupId = null;
+        setGroupHeader(false);
         selectedUser = user;
         contactName.setText(user);
         headerInitials.setText(initials(user));
@@ -491,6 +563,26 @@ public class ChatView extends BorderPane {
             if (caller != null && callId != null && mediaType != null) {
                 Platform.runLater(() -> showIncomingCall(caller, callId, mediaType));
             }
+        } else if (packet.getType() == PacketType.GROUP_CREATED) {
+            JsonObject body = readObject(packet);
+            String id = body == null ? null : stringValue(body, "groupId");
+            if (id == null) return;
+            Platform.runLater(() -> {
+                GroupCreation creation = pendingGroup;
+                pendingGroup = null;
+                groupToSelect = id;
+                if (creation == null) return;
+                networkExecutor.execute(() -> {
+                    for (String member : creation.members()) {
+                        try {
+                            client.addGroupMember(id, member);
+                        } catch (RuntimeException e) {
+                            Platform.runLater(() -> connectionStatus.setText(
+                                    "Could not add " + member + ": " + readableMessage(e)));
+                        }
+                    }
+                });
+            });
         } else if (packet.getType() == PacketType.GROUP_LIST) {
             JsonObject body = readObject(packet);
             if (body == null || !body.has("groups") || !body.get("groups").isJsonArray()) return;
@@ -515,12 +607,22 @@ public class ChatView extends BorderPane {
                 for (GroupInfo group : received) groups.put(group.id(), group);
                 if (selectedGroupId != null && !groups.containsKey(selectedGroupId)) {
                     selectedGroupId = null;
+                    setGroupHeader(false);
                     contactName.setText("Select a user");
                     headerInitials.setText("?");
                     contactStatus.setText("Choose someone to chat");
                     renderConversation();
                 }
                 updateUsers(new ArrayList<>(onlineUsers));
+                if (groupToSelect != null && groups.containsKey(groupToSelect)) {
+                    GroupInfo created = groups.get(groupToSelect);
+                    groupToSelect = null;
+                    selectGroup(created);
+                } else if (selectedGroupId != null && groups.containsKey(selectedGroupId)) {
+                    GroupInfo current = groups.get(selectedGroupId);
+                    int count = current.memberNames().size();
+                    contactStatus.setText(count + (count == 1 ? " member" : " members"));
+                }
             });
         } else if (packet.getType() == PacketType.GROUP_MEMBER_UPDATED) {
             networkExecutor.execute(() -> {
@@ -589,7 +691,10 @@ public class ChatView extends BorderPane {
             });
         } else if (packet.getType() == PacketType.ERROR) {
             String error = readErrorMessage(packet);
-            Platform.runLater(() -> connectionStatus.setText("Network error: " + error));
+            Platform.runLater(() -> {
+                pendingGroup = null;
+                connectionStatus.setText("Network error: " + error);
+            });
         }
     }
 
@@ -727,21 +832,60 @@ public class ChatView extends BorderPane {
     }
 
     private void createGroup() {
-        if (client == null) return;
-        TextInputDialog dialog = new TextInputDialog();
-        dialog.setTitle("Create Group");
-        dialog.setHeaderText("Create a new group");
-        dialog.setContentText("Group name:");
-        dialog.showAndWait().map(String::trim).filter(name -> !name.isEmpty())
-                .ifPresent(name -> networkExecutor.execute(() -> {
-                    try {
-                        client.createGroup(name);
-                        Platform.runLater(() -> connectionStatus.setText("Creating group..."));
-                    } catch (RuntimeException e) {
-                        Platform.runLater(() -> connectionStatus.setText(
-                                "Could not create group: " + readableMessage(e)));
-                    }
-                }));
+        if (client == null || pendingGroup != null) return;
+        Dialog<GroupCreation> dialog = new Dialog<>();
+        dialog.setTitle("New group");
+        dialog.setHeaderText("Create a group");
+        ButtonType create = new ButtonType("Create group", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(create, ButtonType.CANCEL);
+        TextField name = new TextField();
+        name.setPromptText("Group name");
+        VBox choices = new VBox(10);
+        List<CheckBox> boxes = new ArrayList<>();
+        for (String user : onlineUsers.stream().sorted().toList()) {
+            CheckBox box = new CheckBox(user);
+            boxes.add(box);
+            choices.getChildren().add(box);
+        }
+        if (boxes.isEmpty()) {
+            Label hint = new Label("No friends are online. Ask them to log in, then reopen this dialog to add them.");
+            hint.setWrapText(true);
+            choices.getChildren().add(hint);
+        }
+        ScrollPane scroll = new ScrollPane(choices);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportHeight(150);
+        VBox form = new VBox(10, new Label("Group name"), name, new Label("Select online members"), scroll);
+        form.setPadding(new Insets(12));
+        form.setPrefWidth(340);
+        dialog.getDialogPane().setContent(form);
+        var createButton = dialog.getDialogPane().lookupButton(create);
+        createButton.setDisable(true);
+        name.textProperty().addListener((obs, oldValue, value) ->
+                createButton.setDisable(value == null || value.isBlank() || value.trim().length() > 100));
+        dialog.setResultConverter(button -> button == create
+                ? new GroupCreation(name.getText().trim(), boxes.stream().filter(CheckBox::isSelected)
+                        .map(CheckBox::getText).toList()) : null);
+        dialog.showAndWait().ifPresent(creation -> {
+            pendingGroup = creation;
+            connectionStatus.setText("Creating group...");
+            networkExecutor.execute(() -> {
+                try {
+                    client.createGroup(creation.name());
+                } catch (RuntimeException e) {
+                    Platform.runLater(() -> {
+                        if (pendingGroup == creation) pendingGroup = null;
+                        connectionStatus.setText("Could not create group: " + readableMessage(e));
+                    });
+                }
+            });
+            networkExecutor.schedule(() -> Platform.runLater(() -> {
+                if (pendingGroup == creation) {
+                    pendingGroup = null;
+                    connectionStatus.setText("Group creation timed out. Refresh the chat list before trying again.");
+                }
+            }), 20, java.util.concurrent.TimeUnit.SECONDS);
+        });
     }
 
     private void openCall(String mediaType) {
@@ -855,6 +999,7 @@ public class ChatView extends BorderPane {
         return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
     }
 
+    private record GroupCreation(String name, List<String> members) { }
     private record GroupInfo(String id, String name, String owner, List<String> memberNames) { }
     private record GroupEntry(java.time.Instant time, ChatEntry entry) { }
     private record ChatEntry(String sender, String content, boolean outgoing, String id, java.time.Instant time) {
