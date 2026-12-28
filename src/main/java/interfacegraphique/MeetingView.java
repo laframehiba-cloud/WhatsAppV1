@@ -17,7 +17,6 @@ import medias.MeetingMediaSession;
 import medias.VideoPlayer;
 import reseau.ChatClient;
 
-import java.net.InetAddress;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -158,8 +157,14 @@ public final class MeetingView extends BorderPane {
         cameraButton.setDisable(true);
         mediaExecutor.execute(() -> {
             try {
-                MeetingMediaSession session = new MeetingMediaSession(InetAddress.getLoopbackAddress(), udpPort,
+                MeetingMediaSession session = new MeetingMediaSession(client, udpPort,
                         meetingId, username, token, new MeetingMediaSession.Listener() {
+                    @Override public void onLocalVideo(byte[] jpeg) {
+                        Platform.runLater(() -> {
+                            ParticipantTile tile = participants.get(username);
+                            if (!closed && tile != null) tile.showFrame(jpeg);
+                        });
+                    }
                     @Override public void onVideo(String from, byte[] jpeg) {
                         Platform.runLater(() -> {
                             ParticipantTile tile = participants.get(from);

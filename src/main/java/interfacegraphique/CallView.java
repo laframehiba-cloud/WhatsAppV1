@@ -791,6 +791,11 @@ public class CallView extends VBox {
                     new CallMediaSession.Listener() {
 
                         @Override
+                        public void onLocalVideo(byte[] jpegFrame) {
+                            Platform.runLater(() -> displayLocalFrame(jpegFrame));
+                        }
+
+                        @Override
                         public void onVideo(String from, byte[] jpegFrame) {
                             lastRemoteFrameAt = System.nanoTime();
                             remoteVideo.display(jpegFrame);
