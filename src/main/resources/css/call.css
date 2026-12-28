@@ -1,0 +1,115 @@
+.call-screen {
+    -fx-background-color: #141a30;
+    -fx-font-family: "Segoe UI";
+}
+
+.call-header, .call-footer {
+    -fx-background-color: #1c2340;
+    -fx-padding: 16px 22px;
+}
+
+.call-header {
+    -fx-border-color: transparent transparent #303956 transparent;
+}
+
+.call-footer {
+    -fx-border-color: #303956 transparent transparent transparent;
+}
+
+.call-canvas {
+    -fx-background-color: #141a30;
+    -fx-padding: 12px;
+}
+
+.call-identity {
+    -fx-padding: 16px;
+}
+
+.call-avatar {
+    -fx-background-color: #3f55d4;
+    -fx-background-radius: 1000px;
+}
+
+.call-initial {
+    -fx-text-fill: white;
+    -fx-font-size: 42px;
+    -fx-font-weight: bold;
+}
+
+.call-name {
+    -fx-text-fill: white;
+    -fx-font-size: 26px;
+    -fx-font-weight: bold;
+}
+
+.call-header-name {
+    -fx-text-fill: white;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+}
+
+.call-status, .call-type, .control-caption {
+    -fx-text-fill: #b9c2df;
+    -fx-font-size: 13px;
+}
+
+.call-duration {
+    -fx-text-fill: white;
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+}
+
+.call-screen .button {
+    -fx-cursor: hand;
+    -fx-font-weight: bold;
+}
+
+.call-back {
+    -fx-background-color: #303956;
+    -fx-background-radius: 8px;
+    -fx-text-fill: white;
+    -fx-padding: 9px 14px;
+}
+
+.call-control {
+    -fx-background-color: #3f55d4;
+    -fx-background-radius: 1000px;
+    -fx-min-width: 48px;
+    -fx-min-height: 48px;
+    -fx-pref-width: 48px;
+    -fx-pref-height: 48px;
+    -fx-padding: 12px;
+}
+
+.control-icon {
+    -fx-fill: white;
+    -fx-scale-x: 0.9;
+    -fx-scale-y: 0.9;
+}
+
+.control-off {
+    -fx-background-color: #46506c;
+}
+
+.call-end, .call-decline {
+    -fx-background-color: #c5394a;
+    -fx-text-fill: white;
+}
+
+.call-accept {
+    -fx-background-color: #23875a;
+    -fx-text-fill: white;
+}
+
+.call-accept, .call-decline {
+    -fx-background-radius: 24px;
+    -fx-padding: 11px 22px;
+}
+
+.call-screen .call-back:hover, .call-screen .control-off:hover {
+    -fx-background-color: #536080;
+}
+
+.call-screen .call-control:hover {
+    -fx-opacity: 0.85;
+}

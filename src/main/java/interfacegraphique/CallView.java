@@ -11,6 +11,14 @@ import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.Priority;
+import javafx.scene.shape.SVGPath;
+import javafx.scene.control.ContentDisplay;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
+import javafx.util.Duration;
 import javafx.stage.Stage;
 import medias.CallMediaSession;
 import medias.VideoPlayer;
@@ -37,6 +45,9 @@ public class CallView extends VBox {
     private final VideoPlayer remoteVideo = new VideoPlayer();
 
     private final Label statusLabel = new Label();
+    private final Label durationLabel = new Label("00:00");
+    private Timeline callTimer;
+    private long callStartedAt;
     private final Button acceptButton = new Button("Accept call");
     private final Button rejectButton = new Button("Decline");
     private final Button microphoneButton = new Button("Mute microphone");
@@ -111,70 +122,140 @@ public class CallView extends VBox {
     }
 
     private void buildLayout() {
+        getStyleClass().add("call-screen");
+        getStylesheets().add(getClass().getResource("/css/call.css").toExternalForm());
+        boolean video = "VIDEO".equals(mediaType);
 
-        Label title = new Label("WhatsAppV1 Call");
-        title.setStyle("-fx-font-size: 26px; -fx-font-weight: bold;");
+        Button backButton = new Button("Back to chat");
+        backButton.getStyleClass().add("call-back");
+        backButton.setOnAction(event -> finishAndReturn());
+        Label type = new Label(video ? "Video call" : "Audio call");
+        type.getStyleClass().add("call-type");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        durationLabel.getStyleClass().add("call-duration");
+        durationLabel.setVisible(false);
+        durationLabel.managedProperty().bind(durationLabel.visibleProperty());
+        HBox header = new HBox(12, backButton);
+        if (video) {
+            Label headerName = new Label(contactName);
+            headerName.getStyleClass().add("call-header-name");
+            Label headerStatus = new Label();
+            headerStatus.textProperty().bind(statusLabel.textProperty());
+            headerStatus.getStyleClass().add("call-status");
+            header.getChildren().add(new VBox(2, headerName, headerStatus));
+        }
+        header.getChildren().addAll(spacer, type, durationLabel);
+        header.getStyleClass().add("call-header");
+        header.setAlignment(Pos.CENTER_LEFT);
 
-        Label contactLabel = new Label(
-                ("VIDEO".equals(mediaType) ? "Video call with " : "Audio call with ")
-                        + contactName
-        );
-        contactLabel.setStyle("-fx-font-size: 20px;");
-
+        Label name = new Label(contactName);
+        name.getStyleClass().add("call-name");
+        statusLabel.getStyleClass().add("call-status");
         statusLabel.setWrapText(true);
+        statusLabel.setAlignment(Pos.CENTER);
+        statusLabel.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+        String cleanName = contactName.trim();
+        String initials = cleanName.isEmpty() ? "?" : cleanName.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+        Label initial = new Label(initials);
+        initial.getStyleClass().add("call-initial");
+        StackPane avatar = new StackPane(initial);
+        avatar.getStyleClass().add("call-avatar");
+        avatar.setMinSize(112, 112);
+        avatar.setPrefSize(112, 112);
+        avatar.setMaxSize(112, 112);
+        VBox identity = new VBox(10, avatar, name, statusLabel);
+        identity.setAlignment(Pos.CENTER);
+        identity.getStyleClass().add("call-identity");
 
-        remoteVideo.getImageView().setFitWidth(540);
-        remoteVideo.getImageView().setFitHeight(340);
+        StackPane canvas = new StackPane();
+        canvas.getStyleClass().add("call-canvas");
+        if (video) {
+            javafx.scene.image.ImageView image = remoteVideo.getImageView();
+            image.fitWidthProperty().bind(javafx.beans.binding.Bindings.max(1, canvas.widthProperty().subtract(24)));
+            image.fitHeightProperty().bind(javafx.beans.binding.Bindings.max(1, canvas.heightProperty().subtract(24)));
+            identity.visibleProperty().bind(image.imageProperty().isNull());
+            canvas.getChildren().addAll(image, identity);
+        } else {
+            canvas.getChildren().add(identity);
+        }
+        VBox.setVgrow(canvas, Priority.ALWAYS);
 
-        Label videoPlaceholder = new Label("Waiting for video...");
-
-        StackPane videoArea = new StackPane(
-                videoPlaceholder,
-                remoteVideo.getImageView()
-        );
-
-        videoArea.setMinHeight(260);
-        videoArea.setStyle(
-                "-fx-background-color: #202729; -fx-background-radius: 12;"
-        );
-
-        videoPlaceholder.setStyle("-fx-text-fill: white;");
-
-        boolean videoCall = "VIDEO".equals(mediaType);
-        videoArea.setVisible(videoCall);
-        videoArea.setManaged(videoCall);
-
+        acceptButton.getStyleClass().add("call-accept");
+        rejectButton.getStyleClass().add("call-decline");
+        microphoneButton.getStyleClass().add("call-control");
+        cameraButton.getStyleClass().addAll("call-control", "control-off");
+        endButton.getStyleClass().addAll("call-control", "call-end");
+        setIcon(microphoneButton, "M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3z M5 10v1a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11v-1h-2v1a5 5 0 0 1-10 0v-1z");
+        setIcon(cameraButton, "M3 6h13v12H3z M17 10l5-4v12l-5-4z");
+        setIcon(endButton, "M2 15c0-3.9 4.5-7 10-7s10 3.1 10 7v2h-6v-4c-2.6-1-5.4-1-8 0v4H2z");
         acceptButton.setOnAction(event -> acceptCall());
         rejectButton.setOnAction(event -> rejectCall());
         microphoneButton.setOnAction(event -> toggleMicrophone());
         cameraButton.setOnAction(event -> toggleCamera());
         endButton.setOnAction(event -> endCall());
 
-        Button backButton = new Button("Back to Chat");
-        backButton.setOnAction(event -> finishAndReturn());
-
-        setAlignment(Pos.CENTER);
-        setPadding(new Insets(30));
-        setSpacing(16);
-
-        getChildren().addAll(
-                title,
-                contactLabel,
-                statusLabel,
-                videoArea,
-                acceptButton,
-                rejectButton,
-                microphoneButton,
-                cameraButton,
-                endButton,
-                backButton
-        );
-
+        HBox incomingActions = new HBox(12, rejectButton, acceptButton);
+        incomingActions.setAlignment(Pos.CENTER);
+        incomingActions.visibleProperty().bind(acceptButton.visibleProperty());
+        incomingActions.managedProperty().bind(incomingActions.visibleProperty());
+        HBox controls = new HBox(22, controlItem(microphoneButton), controlItem(cameraButton), controlItem(endButton));
+        controls.setAlignment(Pos.CENTER);
+        VBox footer = new VBox(12, incomingActions, controls);
+        footer.setAlignment(Pos.CENTER);
+        footer.getStyleClass().add("call-footer");
+        getChildren().setAll(header, canvas, footer);
         setPrefSize(760, 600);
-        setStyle("-fx-background-color: #f7f9f8;");
+    }
+
+    private static void setIcon(Button button, String path) {
+        SVGPath icon = new SVGPath();
+        icon.setContent(path);
+        icon.getStyleClass().add("control-icon");
+        button.setGraphic(icon);
+        button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+    }
+
+    private static void setControlOff(Button button, boolean off) {
+        button.getStyleClass().remove("control-off");
+        if (off) button.getStyleClass().add("control-off");
+    }
+
+    private static VBox controlItem(Button button) {
+        Label caption = new Label();
+        caption.textProperty().bind(button.textProperty());
+        caption.getStyleClass().add("control-caption");
+        VBox item = new VBox(6, button, caption);
+        item.setAlignment(Pos.CENTER);
+        item.visibleProperty().bind(button.visibleProperty());
+        item.managedProperty().bind(item.visibleProperty());
+        return item;
+    }
+
+    private void startTimer() {
+        if (callTimer != null) return;
+        callStartedAt = System.nanoTime();
+        durationLabel.setVisible(true);
+        callTimer = new Timeline(new KeyFrame(Duration.seconds(1), event -> {
+            long seconds = (System.nanoTime() - callStartedAt) / 1_000_000_000L;
+            durationLabel.setText(String.format(java.util.Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60));
+        }));
+        callTimer.setCycleCount(Timeline.INDEFINITE);
+        callTimer.play();
+    }
+
+    private void stopTimer() {
+        if (callTimer != null) {
+            callTimer.stop();
+            callTimer = null;
+        }
+        durationLabel.setVisible(false);
     }
 
     private void configureInitialState(boolean incoming) {
+        microphoneButton.setVisible(false);
+        cameraButton.setVisible(false);
+        endButton.setVisible(!incoming);
 
         if (client == null) {
             statusLabel.setText("No server session is available.");
@@ -188,6 +269,7 @@ public class CallView extends VBox {
             microphoneButton.setDisable(true);
             cameraButton.setDisable(true);
             endButton.setDisable(true);
+            endButton.setVisible(false);
 
             return;
         }
@@ -334,6 +416,7 @@ public class CallView extends VBox {
                     microphoneButton.setText(
                             enable ? "Mute microphone" : "Unmute microphone"
                     );
+                    setControlOff(microphoneButton, !enable);
                     microphoneButton.setDisable(false);
                 });
 
@@ -372,6 +455,7 @@ public class CallView extends VBox {
                     cameraButton.setText(
                             enable ? "Stop camera" : "Start camera"
                     );
+                    setControlOff(cameraButton, !enable);
                     cameraButton.setDisable(false);
                 });
 
@@ -459,6 +543,7 @@ public class CallView extends VBox {
             callActive = true;
 
             Platform.runLater(() -> {
+                startTimer();
                 statusLabel.setText("Connected. Starting call media...");
 
                 acceptButton.setVisible(false);
@@ -468,12 +553,15 @@ public class CallView extends VBox {
                 rejectButton.setManaged(false);
 
                 microphoneButton.setDisable(false);
+                microphoneButton.setVisible(true);
 
                 if ("VIDEO".equals(mediaType)) {
                     cameraButton.setDisable(false);
+                    cameraButton.setVisible(true);
                 }
 
                 endButton.setDisable(false);
+                endButton.setVisible(true);
             });
 
             startMedia();
@@ -573,6 +661,7 @@ public class CallView extends VBox {
         closeMediaSession();
 
         Platform.runLater(() -> {
+            stopTimer();
             statusLabel.setText(message);
 
             acceptButton.setDisable(true);
@@ -580,6 +669,11 @@ public class CallView extends VBox {
             microphoneButton.setDisable(true);
             cameraButton.setDisable(true);
             endButton.setDisable(true);
+            acceptButton.setVisible(false);
+            rejectButton.setVisible(false);
+            microphoneButton.setVisible(false);
+            cameraButton.setVisible(false);
+            endButton.setVisible(false);
         });
     }
 
@@ -615,6 +709,7 @@ public class CallView extends VBox {
         }
 
         disposed = true;
+        stopTimer();
 
         if (client != null) {
             client.removePacketListener(packetListener);
