@@ -20,7 +20,7 @@ public final class CallMediaSession implements AutoCloseable {
     private final Listener listener;
     private final AudioCapture audioCapture = new AudioCapture();
     private final AudioPlayer audioPlayer = new AudioPlayer();
-    private final VideoCapture videoCapture = new VideoCapture();
+    private final VideoCapture videoCapture;
     private final AtomicBoolean audioRunning = new AtomicBoolean();
     private final AtomicBoolean videoRunning = new AtomicBoolean();
     private final AtomicBoolean playbackRunning = new AtomicBoolean();
@@ -32,11 +32,17 @@ public final class CallMediaSession implements AutoCloseable {
 
     public CallMediaSession(ChatClient client, String callId, String username,
                             String mediaType, Listener listener) {
+        this(client, callId, username, mediaType, listener, new VideoCapture());
+    }
+
+    CallMediaSession(ChatClient client, String callId, String username,
+                     String mediaType, Listener listener, VideoCapture videoCapture) {
         this.client = Objects.requireNonNull(client);
         this.callId = Objects.requireNonNull(callId);
         this.username = Objects.requireNonNull(username);
         this.mediaType = Objects.requireNonNull(mediaType).toUpperCase();
         this.listener = Objects.requireNonNull(listener);
+        this.videoCapture = Objects.requireNonNull(videoCapture);
         if (!this.mediaType.equals("AUDIO") && !this.mediaType.equals("VIDEO")) {
             throw new IllegalArgumentException("Type d'appel invalide.");
         }
@@ -91,9 +97,13 @@ public final class CallMediaSession implements AutoCloseable {
 
     public synchronized void stopVideo() {
         videoRunning.set(false);
-        videoCapture.stopCapture();
         joinWorker(videoThread);
+        videoCapture.stopCapture();
         videoThread = null;
+    }
+
+    public boolean isVideoCapturing() {
+        return videoCapture.isCapturing();
     }
 
     private void captureAudioLoop() {
@@ -116,6 +126,11 @@ public final class CallMediaSession implements AutoCloseable {
             if (frame.length == 0) {
                 if (!pauseVideoLoop()) break;
                 continue;
+            }
+            try {
+                listener.onLocalVideo(frame.clone());
+            } catch (RuntimeException e) {
+                listener.onError(e);
             }
             try {
                 client.sendCallVideo(callId, username, frame);
@@ -199,6 +214,8 @@ public final class CallMediaSession implements AutoCloseable {
 
     public interface Listener {
         default void onAudio(String from, byte[] audio) { }
+        /** Local camera callback on the capture thread; dispatch JavaFX updates with Platform.runLater. */
+        default void onLocalVideo(byte[] jpegFrame) { }
         /** Runs on ChatClient's receiver thread; JavaFX callers should dispatch through Platform.runLater. */
         default void onVideo(String from, byte[] jpegFrame) { }
         default void onError(Exception error) { }

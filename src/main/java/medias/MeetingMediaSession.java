@@ -1,7 +1,10 @@
 package medias;
 
+import reseau.ChatClient;
+
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -12,7 +15,7 @@ public final class MeetingMediaSession implements AutoCloseable {
     private final MeetingMediaClient transport;
     private final AudioCapture audioCapture = new AudioCapture();
     private final AudioPlayer audioPlayer = new AudioPlayer();
-    private final VideoCapture videoCapture = new VideoCapture();
+    private final VideoCapture videoCapture;
     private final Listener listener;
     private final AtomicBoolean audioRunning = new AtomicBoolean();
     private final AtomicBoolean videoRunning = new AtomicBoolean();
@@ -22,9 +25,26 @@ public final class MeetingMediaSession implements AutoCloseable {
     private Thread videoThread;
     private Thread playbackThread;
 
+    /** Uses the same configured server host as the ChatClient TCP connection. */
+    public MeetingMediaSession(ChatClient client, int udpPort, String meetingId,
+                               String username, String token, Listener listener) {
+        this(client, udpPort, meetingId, username, token, listener, new VideoCapture());
+    }
+
+    MeetingMediaSession(ChatClient client, int udpPort, String meetingId,
+                        String username, String token, Listener listener, VideoCapture videoCapture) {
+        this(resolveServerAddress(client), udpPort, meetingId, username, token, listener, videoCapture);
+    }
+
     public MeetingMediaSession(InetAddress serverAddress, int udpPort, String meetingId,
                                String username, String token, Listener listener) {
+        this(serverAddress, udpPort, meetingId, username, token, listener, new VideoCapture());
+    }
+
+    MeetingMediaSession(InetAddress serverAddress, int udpPort, String meetingId,
+                        String username, String token, Listener listener, VideoCapture videoCapture) {
         this.listener = Objects.requireNonNull(listener);
+        this.videoCapture = Objects.requireNonNull(videoCapture);
         this.transport = new MeetingMediaClient(serverAddress, udpPort, meetingId,
                 username, token, new MeetingMediaClient.Listener() {
                     @Override
@@ -96,9 +116,13 @@ public final class MeetingMediaSession implements AutoCloseable {
 
     public synchronized void stopVideo() {
         videoRunning.set(false);
-        videoCapture.stopCapture();
         joinWorker(videoThread);
+        videoCapture.stopCapture();
         videoThread = null;
+    }
+
+    public boolean isVideoCapturing() {
+        return videoCapture.isCapturing();
     }
 
     private void captureAudioLoop() {
@@ -121,6 +145,11 @@ public final class MeetingMediaSession implements AutoCloseable {
             if (frame.length == 0) {
                 if (!pauseVideoLoop()) break;
                 continue;
+            }
+            try {
+                listener.onLocalVideo(frame.clone());
+            } catch (RuntimeException e) {
+                listener.onError(e);
             }
             try {
                 transport.sendVideo(frame);
@@ -184,9 +213,20 @@ public final class MeetingMediaSession implements AutoCloseable {
 
     public interface Listener {
         default void onAudio(String from, byte[] data) { }
+        /** Local camera callback on the capture thread; dispatch JavaFX updates with Platform.runLater. */
+        default void onLocalVideo(byte[] jpegFrame) { }
         /** Runs on the UDP receiver thread; JavaFX callers should dispatch through Platform.runLater. */
         default void onVideo(String from, byte[] jpegFrame) { }
         default void onError(Exception error) { }
+    }
+
+    private static InetAddress resolveServerAddress(ChatClient client) {
+        Objects.requireNonNull(client, "ChatClient obligatoire.");
+        try {
+            return InetAddress.getByName(client.getServerAddress());
+        } catch (UnknownHostException e) {
+            throw new IllegalArgumentException("Adresse du serveur média invalide.", e);
+        }
     }
 
     private record AudioFrame(String from, byte[] data) { }

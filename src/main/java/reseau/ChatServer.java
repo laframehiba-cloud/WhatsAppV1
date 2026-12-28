@@ -2,6 +2,7 @@
 package reseau;
 
 import java.io.IOException;
+import java.net.BindException;
 import java.net.ServerSocket;
 import java.net.Socket;
 
@@ -42,6 +43,14 @@ public class ChatServer {
 
             acceptClients();
 
+        } catch (BindException e) {
+            if (serverSocket == null) {
+                System.out.println("Port TCP " + port + " déjà utilisé. "
+                        + "Une autre instance du serveur écoute déjà sur ce port.");
+            } else {
+                System.out.println("Port UDP média " + mediaPort + " déjà utilisé. "
+                        + "Une autre application utilise le port média.");
+            }
         } catch (IOException e) {
 
             System.out.println("Erreur du serveur : " + e.getMessage());

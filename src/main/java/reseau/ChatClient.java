@@ -23,21 +23,64 @@ public class ChatClient {
     private final CopyOnWriteArrayList<Consumer<RuntimeException>> disconnectListeners =
             new CopyOnWriteArrayList<>();
 
+    private final String serverAddress;
     private final int port;
 
-    public ChatClient() { this(5000); }
+    public ChatClient() {
+        this(configuredServerAddress(), configuredServerPort());
+    }
 
     public ChatClient(int port) {
+        this(configuredServerAddress(), port);
+    }
+
+    public ChatClient(String serverAddress, int port) {
+        if (serverAddress == null || serverAddress.isBlank()) {
+            throw new IllegalArgumentException("L'adresse du serveur est obligatoire.");
+        }
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("Le port du serveur doit être compris entre 1 et 65535.");
+        }
+        this.serverAddress = serverAddress.trim();
         this.port = port;
-        connection = new ClientConnection("localhost", port);
+        connection = new ClientConnection(this.serverAddress, port);
     }
 
     // Connexion au serveur
     public void connect() {
 
         if (connection == null || !connection.isConnected()) {
-            connection = new ClientConnection("localhost", port);
+            connection = new ClientConnection(serverAddress, port);
             connection.connect();
+        }
+    }
+
+    public String getServerAddress() {
+        return serverAddress;
+    }
+
+    public int getServerPort() {
+        return port;
+    }
+
+    private static String configuredServerAddress() {
+        String address = System.getProperty("whatsapp.server.host");
+        if (address == null || address.isBlank()) {
+            address = System.getenv("WHATSAPP_SERVER_HOST");
+        }
+        return address == null || address.isBlank() ? "localhost" : address.trim();
+    }
+
+    private static int configuredServerPort() {
+        String configured = System.getProperty("whatsapp.server.port");
+        if (configured == null || configured.isBlank()) {
+            configured = System.getenv("WHATSAPP_SERVER_PORT");
+        }
+        if (configured == null || configured.isBlank()) return 5000;
+        try {
+            return Integer.parseInt(configured.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Port WhatsApp invalide : " + configured, e);
         }
     }
 

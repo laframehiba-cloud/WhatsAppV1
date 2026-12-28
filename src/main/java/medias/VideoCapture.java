@@ -14,7 +14,7 @@ public class VideoCapture {
     private volatile boolean capturing;
 
     // Démarrer la caméra
-    public void startCapture() {
+    public synchronized void startCapture() {
 
         if (capturing) {
             return;
@@ -56,7 +56,7 @@ public class VideoCapture {
     }
 
     // Capturer une image
-    public byte[] captureFrame() {
+    public synchronized byte[] captureFrame() {
 
         if (!capturing || camera == null || !camera.isOpened()) {
             return new byte[0];
@@ -91,7 +91,7 @@ public class VideoCapture {
     }
 
     // Arrêter la caméra
-    public void stopCapture() {
+    public synchronized void stopCapture() {
 
         capturing = false;
 
@@ -104,7 +104,7 @@ public class VideoCapture {
     }
 
     // Vérifier si la caméra fonctionne
-    public boolean isCapturing() {
+    public synchronized boolean isCapturing() {
         return capturing;
     }
 }
