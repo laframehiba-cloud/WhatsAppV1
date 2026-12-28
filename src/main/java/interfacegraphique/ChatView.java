@@ -13,11 +13,16 @@ import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
+import javafx.stage.FileChooser;
 import reseau.ChatClient;
 import reseau.Packet;
 import reseau.PacketType;
 
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,6 +52,7 @@ public class ChatView extends BorderPane {
     private ScrollPane messagesScroll;
     private String selectedUser;
     private String searchText = "";
+    private CallView activeCallView;
 
     /** Keeps the original constructor usable by the existing CallView navigation. */
     public ChatView() {
@@ -126,18 +132,16 @@ public class ChatView extends BorderPane {
         HBox profile = new HBox(12, avatar, contactInfo);
         profile.setAlignment(Pos.CENTER_LEFT);
 
-        Button phoneButton = new Button("Call");
+        Button phoneButton = new Button("Audio");
         phoneButton.setTooltip(new Tooltip("Voice call"));
         Button videoButton = new Button("Video");
         videoButton.setTooltip(new Tooltip("Video call"));
-        Button callButton = new Button("Start Call");
-        phoneButton.setOnAction(event -> openCall());
-        videoButton.setOnAction(event -> openCall());
-        callButton.setOnAction(event -> openCall());
+        phoneButton.setOnAction(event -> openCall("AUDIO"));
+        videoButton.setOnAction(event -> openCall("VIDEO"));
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(15, profile, spacer, phoneButton, videoButton, callButton);
+        HBox header = new HBox(15, profile, spacer, phoneButton, videoButton);
         header.setPadding(new Insets(15));
         header.setAlignment(Pos.CENTER_LEFT);
         header.setStyle("-fx-background-color: white;");
@@ -149,6 +153,7 @@ public class ChatView extends BorderPane {
 
         Button attachmentButton = new Button("+");
         attachmentButton.setTooltip(new Tooltip("Attach a file"));
+        attachmentButton.setOnAction(event -> chooseAndSendFile());
         Button emojiButton = new Button(":)");
         emojiButton.setTooltip(new Tooltip("Emoji"));
         messageField = new TextField();
@@ -274,7 +279,16 @@ public class ChatView extends BorderPane {
     }
 
     private void handlePacket(Packet packet) {
-        if (packet.getType() == PacketType.USER_LIST) {
+        if (packet.getType() == PacketType.CALL_REQUEST) {
+            JsonObject call = readObject(packet);
+            if (call == null) return;
+            String caller = stringValue(call, "caller");
+            String callId = stringValue(call, "callId");
+            String mediaType = stringValue(call, "mediaType");
+            if (caller != null && callId != null && mediaType != null) {
+                Platform.runLater(() -> showIncomingCall(caller, callId, mediaType));
+            }
+        } else if (packet.getType() == PacketType.USER_LIST) {
             List<String> users = readUsers(packet);
             Platform.runLater(() -> updateUsers(users));
         } else if (packet.getType() == PacketType.TEXT_MESSAGE) {
@@ -288,6 +302,15 @@ public class ChatView extends BorderPane {
                 addMessage(from, new ChatEntry(from, content, false));
                 updatePreview(from, from + ": " + content);
                 if (from.equals(selectedUser)) connectionStatus.setText("New message from " + from);
+            });
+        } else if (packet.getType() == PacketType.FILE_MESSAGE) {
+            ReceivedFile file = readReceivedFile(packet);
+            if (file == null || !username.equals(file.recipient())) return;
+            Platform.runLater(() -> {
+                addMessage(file.sender(), new ChatEntry(file.sender(),
+                        "📎 " + file.fileName() + " (saved in received_files/)", false));
+                updatePreview(file.sender(), "📎 " + file.fileName());
+                connectionStatus.setText("File received from " + file.sender());
             });
         } else if (packet.getType() == PacketType.ERROR) {
             String error = readErrorMessage(packet);
@@ -345,13 +368,98 @@ public class ChatView extends BorderPane {
         stage.setTitle("WhatsAppV1 - Login");
     }
 
-    private void openCall() {
+    private void chooseAndSendFile() {
+        String recipient = selectedUser;
+        if (client == null || recipient == null) {
+            connectionStatus.setText("Select an online user before sending a file.");
+            return;
+        }
+        if (!onlineUsers.contains(recipient)) {
+            connectionStatus.setText(recipient + " is offline.");
+            return;
+        }
+
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Choose a file to send to " + recipient);
+        java.io.File selectedFile = chooser.showOpenDialog(getScene().getWindow());
+        if (selectedFile == null) return;
+
+        Path filePath = selectedFile.toPath();
+        String fileName = selectedFile.getName();
+        connectionStatus.setText("Sending " + fileName + "...");
+        networkExecutor.execute(() -> {
+            try {
+                client.sendFile(filePath, recipient);
+                Platform.runLater(() -> {
+                    addMessage(recipient, new ChatEntry(username,
+                            "📎 " + fileName + " sent", true));
+                    updatePreview(recipient, "You sent " + fileName);
+                    connectionStatus.setText("File sent to " + recipient);
+                });
+            } catch (RuntimeException e) {
+                Platform.runLater(() -> connectionStatus.setText(
+                        "File was not sent: " + readableMessage(e)));
+            }
+        });
+    }
+
+    private void openCall(String mediaType) {
+        if (client == null || selectedUser == null) {
+            connectionStatus.setText("Select an online user before starting a call.");
+            return;
+        }
+        if (!onlineUsers.contains(selectedUser)) {
+            connectionStatus.setText(selectedUser + " is offline.");
+            return;
+        }
+        showCallView(new CallView(client, username, selectedUser, mediaType,
+                null, this::returnToChat));
+    }
+
+    private void showIncomingCall(String caller, String callId, String mediaType) {
+        if (activeCallView != null) return;
+        showCallView(new CallView(client, username, caller, mediaType,
+                callId, this::returnToChat));
+    }
+
+    private void showCallView(CallView callView) {
+        activeCallView = callView;
         Stage stage = (Stage) getScene().getWindow();
-        stage.setScene(new Scene(new CallView(contactName.getText(), () -> {
-            stage.setScene(new Scene(this, 1000, 650));
-            stage.setTitle("WhatsAppV1 - " + username);
-        }), 500, 450));
+        stage.setScene(new Scene(callView, 760, 600));
         stage.setTitle("WhatsAppV1 - Call");
+        stage.centerOnScreen();
+    }
+
+    private void returnToChat() {
+        activeCallView = null;
+        Stage stage = (Stage) getScene().getWindow();
+        stage.setScene(new Scene(this, 1000, 650));
+        stage.setTitle("WhatsAppV1 - " + username);
+        stage.centerOnScreen();
+    }
+
+    private static ReceivedFile readReceivedFile(Packet packet) {
+        try (DataInputStream input = new DataInputStream(
+                new ByteArrayInputStream(packet.getPayload()))) {
+            String sender = readString(input);
+            String recipient = readString(input);
+            String fileName = readString(input);
+            int fileLength = input.readInt();
+            if (fileLength < 0 || fileLength != input.available()) return null;
+            return new ReceivedFile(sender, recipient, fileName);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String readString(DataInputStream input) throws IOException {
+        int length = input.readInt();
+        if (length <= 0 || length > 1000 || length > input.available()) {
+            throw new IOException("Invalid file packet field.");
+        }
+        byte[] bytes = new byte[length];
+        input.readFully(bytes);
+        return new String(bytes, StandardCharsets.UTF_8);
     }
 
     private static List<String> readUsers(Packet packet) {
@@ -401,4 +509,5 @@ public class ChatView extends BorderPane {
     }
 
     private record ChatEntry(String sender, String content, boolean outgoing) { }
+    private record ReceivedFile(String sender, String recipient, String fileName) { }
 }
