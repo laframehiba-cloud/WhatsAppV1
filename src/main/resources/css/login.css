@@ -1,38 +1,54 @@
-
 .root {
-    -fx-background-color: #F5F0E8;
     -fx-font-family: "Segoe UI";
+    -fx-background-color: #f3f7f5;
 }
 
 .label {
-    -fx-text-fill: #49382F;
+    -fx-text-fill: #263b35;
 }
 
 .button {
-    -fx-background-color: #80634F;
+    -fx-background-color: #087f68;
     -fx-text-fill: white;
-    -fx-font-size: 14px;
+    -fx-font-size: 13px;
     -fx-font-weight: bold;
-    -fx-background-radius: 8px;
+    -fx-background-radius: 10px;
     -fx-cursor: hand;
-    -fx-padding: 10px 20px;
+    -fx-padding: 11px 18px;
 }
 
 .button:hover {
-    -fx-background-color: #654B3B;
+    -fx-background-color: #066b58;
+}
+
+.button:disabled {
+    -fx-opacity: 0.6;
 }
 
 .text-field,
 .password-field {
     -fx-background-color: white;
-    -fx-border-color: #D8C9B9;
-    -fx-border-radius: 8px;
-    -fx-background-radius: 8px;
+    -fx-text-fill: #263b35;
+    -fx-prompt-text-fill: #8a9b94;
+    -fx-border-color: #d8e4df;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
     -fx-padding: 12px;
     -fx-font-size: 13px;
 }
 
 .text-field:focused,
 .password-field:focused {
-    -fx-border-color: #80634F;
+    -fx-border-color: #087f68;
+    -fx-border-width: 1.5px;
+}
+
+.scroll-pane,
+.scroll-pane > .viewport {
+    -fx-background-color: transparent;
+}
+
+.scroll-bar:vertical .thumb {
+    -fx-background-color: #c5d5ce;
+    -fx-background-radius: 8px;
 }

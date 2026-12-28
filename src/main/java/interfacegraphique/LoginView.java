@@ -13,6 +13,8 @@ import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.VBox;
+import javafx.scene.layout.StackPane;
+import javafx.scene.shape.Circle;
 import javafx.stage.Stage;
 import reseau.ChatClient;
 import reseau.Packet;
@@ -33,19 +35,24 @@ public class LoginView extends VBox {
     private volatile Consumer<Packet> currentLoginListener;
 
     public LoginView() {
-        Label title = new Label("WhatsAppV1");
-        title.setStyle("-fx-font-size: 30px; -fx-font-weight: bold;");
+        Label brandMark = new Label("W");
+        brandMark.setStyle("-fx-text-fill: white; -fx-font-size: 22px; -fx-font-weight: bold;");
+        StackPane logo = new StackPane(new Circle(27, javafx.scene.paint.Color.web("#087f68")), brandMark);
 
-        Label subtitle = new Label("Connect to the WhatsAppV1 server.");
+        Label title = new Label("Welcome back");
+        title.setStyle("-fx-font-size: 27px; -fx-font-weight: bold; -fx-text-fill: #173c32;");
+
+        Label subtitle = new Label("Sign in to continue to WhatsAppV1");
+        subtitle.setStyle("-fx-text-fill: #71847c; -fx-font-size: 13px;");
 
         usernameField = new TextField();
         usernameField.setPromptText("Username");
 
         passwordField = new PasswordField();
-        passwordField.setPromptText("Password is not checked by the server yet");
+        passwordField.setPromptText("Password sign-in coming later");
         passwordField.setDisable(true);
 
-        Label passwordNote = new Label("The server currently checks only the username.");
+        Label passwordNote = new Label("Password sign-in is not enabled yet. Connect with your username.");
         passwordNote.setWrapText(true);
         passwordNote.setStyle("-fx-text-fill: #777777; -fx-font-size: 11px;");
 
@@ -58,12 +65,22 @@ public class LoginView extends VBox {
         loginButton.setOnAction(event -> startLogin());
         usernameField.setOnAction(event -> startLogin());
 
-        setAlignment(Pos.CENTER);
-        setPadding(new Insets(40));
-        setSpacing(15);
-        setMaxWidth(350);
-        getChildren().addAll(title, subtitle, usernameField, passwordField,
+        VBox card = new VBox(15, logo, title, subtitle, usernameField, passwordField,
                 passwordNote, loginButton, messageLabel);
+        card.setAlignment(Pos.CENTER_LEFT);
+        card.setPadding(new Insets(38, 40, 36, 40));
+        card.setMaxWidth(410);
+        card.setStyle("-fx-background-color: white; -fx-background-radius: 22; "
+                + "-fx-effect: dropshadow(gaussian, rgba(28, 60, 49, 0.13), 28, 0.16, 0, 9);");
+        VBox.setMargin(logo, new Insets(0, 0, 8, 0));
+        usernameField.setPrefHeight(44);
+        passwordField.setPrefHeight(44);
+        loginButton.setPrefHeight(46);
+        messageLabel.setStyle("-fx-text-fill: #a33f3f; -fx-font-size: 12px;");
+        setAlignment(Pos.CENTER);
+        setPadding(new Insets(30));
+        setStyle("-fx-background-color: linear-gradient(to bottom right, #eff7f2, #e3f1ea);");
+        getChildren().add(card);
     }
 
     private void startLogin() {

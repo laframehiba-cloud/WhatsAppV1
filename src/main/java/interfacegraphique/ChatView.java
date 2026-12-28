@@ -86,26 +86,27 @@ public class ChatView extends BorderPane {
 
     private void buildLayout() {
         VBox sidebar = new VBox(15);
-        sidebar.setPadding(new Insets(20));
-        sidebar.setPrefWidth(290);
-        sidebar.setStyle("-fx-background-color: #f7f9f8;");
+        sidebar.setPadding(new Insets(22, 16, 18, 16));
+        sidebar.setPrefWidth(305);
+        sidebar.setStyle("-fx-background-color: #f8fbf9; -fx-border-color: transparent #e2ebe6 transparent transparent;");
 
         Label appTitle = new Label("WhatsAppV1");
-        appTitle.setStyle("-fx-font-size: 25px; -fx-font-weight: bold; -fx-text-fill: #128C7E;");
+        appTitle.setStyle("-fx-font-size: 25px; -fx-font-weight: bold; -fx-text-fill: #087f68;");
 
         connectionStatus = new Label();
         connectionStatus.setWrapText(true);
-        connectionStatus.setStyle("-fx-text-fill: #128C7E; -fx-font-size: 11px;");
+        connectionStatus.setStyle("-fx-text-fill: #628077; -fx-font-size: 11px;");
 
         TextField searchField = new TextField();
         searchField.setPromptText("Search connected users...");
+        searchField.setPrefHeight(40);
         searchField.textProperty().addListener((obs, oldValue, newValue) -> {
             searchText = newValue == null ? "" : newValue.trim().toLowerCase();
             applyUserFilter();
         });
 
         Label conversationTitle = new Label("Connected users");
-        conversationTitle.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
+        conversationTitle.setStyle("-fx-font-size: 16px; -fx-font-weight: bold; -fx-padding: 8 0 0 2;");
 
         ScrollPane contactsScroll = new ScrollPane(conversationsList);
         contactsScroll.setFitToWidth(true);
@@ -119,15 +120,15 @@ public class ChatView extends BorderPane {
         sidebar.getChildren().addAll(appTitle, connectionStatus, searchField,
                 conversationTitle, contactsScroll, logoutButton);
 
-        Circle avatarCircle = new Circle(23, Color.web("#128C7E"));
+        Circle avatarCircle = new Circle(23, Color.web("#087f68"));
         headerInitials = new Label("?");
         headerInitials.setStyle("-fx-text-fill: white; -fx-font-weight: bold;");
         StackPane avatar = new StackPane(avatarCircle, headerInitials);
 
         contactName = new Label("Select a user");
-        contactName.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
+        contactName.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
         contactStatus = new Label("Choose someone who is online");
-        contactStatus.setStyle("-fx-text-fill: #777777;");
+        contactStatus.setStyle("-fx-text-fill: #70847b; -fx-font-size: 11px;");
         VBox contactInfo = new VBox(4, contactName, contactStatus);
         HBox profile = new HBox(12, avatar, contactInfo);
         profile.setAlignment(Pos.CENTER_LEFT);
@@ -142,39 +143,40 @@ public class ChatView extends BorderPane {
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
         HBox header = new HBox(15, profile, spacer, phoneButton, videoButton);
-        header.setPadding(new Insets(15));
+        header.setPadding(new Insets(15, 22, 15, 22));
         header.setAlignment(Pos.CENTER_LEFT);
-        header.setStyle("-fx-background-color: white;");
+        header.setStyle("-fx-background-color: white; -fx-border-color: transparent transparent #e8efeb transparent;");
 
         messagesBox.setPadding(new Insets(20));
         messagesScroll = new ScrollPane(messagesBox);
         messagesScroll.setFitToWidth(true);
+        messagesScroll.setStyle("-fx-background-color: #edf4f0; -fx-background: #edf4f0;");
         VBox.setVgrow(messagesScroll, Priority.ALWAYS);
 
-        Button attachmentButton = new Button("+");
+        Button attachmentButton = new Button("＋");
         attachmentButton.setTooltip(new Tooltip("Attach a file"));
         attachmentButton.setOnAction(event -> chooseAndSendFile());
-        Button emojiButton = new Button(":)");
+        Button emojiButton = new Button("☺");
         emojiButton.setTooltip(new Tooltip("Emoji"));
         messageField = new TextField();
         messageField.setPromptText("Type a message...");
         HBox.setHgrow(messageField, Priority.ALWAYS);
         Button sendButton = new Button("Send");
-        sendButton.setStyle("-fx-background-color: #128C7E; -fx-text-fill: white;");
+        sendButton.setStyle("-fx-background-color: #087f68; -fx-text-fill: white; -fx-background-radius: 10;");
         sendButton.setOnAction(event -> sendMessage());
         messageField.setOnAction(event -> sendMessage());
 
         HBox inputArea = new HBox(10, attachmentButton, emojiButton, messageField, sendButton);
         inputArea.setAlignment(Pos.CENTER);
-        inputArea.setPadding(new Insets(15));
-        inputArea.setStyle("-fx-background-color: white;");
+        inputArea.setPadding(new Insets(14, 18, 14, 18));
+        inputArea.setStyle("-fx-background-color: white; -fx-border-color: #e8efeb transparent transparent transparent;");
 
         VBox chatArea = new VBox(header, messagesScroll, inputArea);
         VBox.setVgrow(messagesScroll, Priority.ALWAYS);
         setLeft(sidebar);
         setCenter(chatArea);
         setPrefSize(1000, 650);
-        setStyle("-fx-background-color: #eaf0ed;");
+        setStyle("-fx-background-color: #edf4f0;");
     }
 
     private void updateUsers(List<String> users) {
@@ -195,7 +197,7 @@ public class ChatView extends BorderPane {
             headerInitials.setText(initials(previousSelection));
             boolean online = onlineUsers.contains(previousSelection);
             contactStatus.setText(online ? "Online" : "Offline");
-            contactStatus.setStyle(online ? "-fx-text-fill: #128C7E;" : "-fx-text-fill: #888888;");
+        contactStatus.setStyle(online ? "-fx-text-fill: #087f68;" : "-fx-text-fill: #8a9b94;");
             renderConversation();
         }
         if (onlineUsers.isEmpty()) connectionStatus.setText("Connected; no other users are online.");
@@ -203,7 +205,7 @@ public class ChatView extends BorderPane {
     }
 
     private HBox createUserRow(String user) {
-        Circle circle = new Circle(23, Color.web("#128C7E"));
+        Circle circle = new Circle(22, Color.web("#087f68"));
         Label initialLabel = new Label(initials(user));
         initialLabel.setStyle("-fx-text-fill: white; -fx-font-weight: bold;");
         StackPane avatar = new StackPane(circle, initialLabel);
@@ -217,9 +219,10 @@ public class ChatView extends BorderPane {
 
         HBox row = new HBox(10, avatar, details);
         row.setAlignment(Pos.CENTER_LEFT);
-        row.setPadding(new Insets(10));
+        row.setPadding(new Insets(11));
         row.setUserData(user);
-        row.setStyle("-fx-background-color: white; -fx-background-radius: 12;");
+        row.setStyle("-fx-background-color: white; -fx-background-radius: 14; "
+                + "-fx-border-color: #edf2ef; -fx-border-radius: 14; -fx-cursor: hand;");
         row.setOnMouseClicked(event -> selectUser(user));
         return row;
     }
@@ -229,7 +232,7 @@ public class ChatView extends BorderPane {
         contactName.setText(user);
         headerInitials.setText(initials(user));
         contactStatus.setText("Online");
-        contactStatus.setStyle("-fx-text-fill: #128C7E;");
+        contactStatus.setStyle("-fx-text-fill: #087f68;");
         renderConversation();
     }
 
@@ -332,11 +335,13 @@ public class ChatView extends BorderPane {
         for (ChatEntry entry : conversations.getOrDefault(selectedUser, List.of())) {
             Label message = new Label((entry.outgoing() ? "You" : entry.sender()) + ": " + entry.content());
             message.setWrapText(true);
-            message.setMaxWidth(560);
-            message.setPadding(new Insets(10));
+            message.setMaxWidth(520);
+            message.setPadding(new Insets(11, 14, 11, 14));
+            message.setTextFill(Color.web("#263b35"));
             message.setStyle(entry.outgoing()
-                    ? "-fx-background-color: #dcf8c6; -fx-background-radius: 12;"
-                    : "-fx-background-color: white; -fx-background-radius: 12;");
+                    ? "-fx-background-color: #c9f2df; -fx-background-radius: 14 14 4 14;"
+                    : "-fx-background-color: white; -fx-background-radius: 14 14 14 4; "
+                    + "-fx-effect: dropshadow(gaussian, rgba(28, 60, 49, 0.07), 8, 0.1, 0, 2);");
             HBox row = new HBox(message);
             row.setAlignment(entry.outgoing() ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
             messagesBox.getChildren().add(row);

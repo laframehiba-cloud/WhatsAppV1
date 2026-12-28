@@ -85,19 +85,20 @@ public class CallView extends VBox {
 
     private void buildLayout() {
         Label title = new Label("WhatsAppV1 Call");
-        title.setStyle("-fx-font-size: 26px; -fx-font-weight: bold;");
+        title.setStyle("-fx-font-size: 27px; -fx-font-weight: bold; -fx-text-fill: #087f68;");
 
         Label contactLabel = new Label(("VIDEO".equals(mediaType) ? "Video call with " : "Audio call with ")
                 + contactName);
-        contactLabel.setStyle("-fx-font-size: 20px;");
+        contactLabel.setStyle("-fx-font-size: 20px; -fx-font-weight: bold; -fx-text-fill: #263b35;");
         statusLabel.setWrapText(true);
+        statusLabel.setStyle("-fx-text-fill: #70847b; -fx-font-size: 13px;");
 
         remoteVideo.getImageView().setFitWidth(540);
         remoteVideo.getImageView().setFitHeight(340);
         Label videoPlaceholder = new Label("Waiting for video...");
         StackPane videoArea = new StackPane(videoPlaceholder, remoteVideo.getImageView());
         videoArea.setMinHeight(260);
-        videoArea.setStyle("-fx-background-color: #202729; -fx-background-radius: 12;");
+        videoArea.setStyle("-fx-background-color: #182c27; -fx-background-radius: 18;");
         videoPlaceholder.setStyle("-fx-text-fill: white;");
         videoArea.setVisible("VIDEO".equals(mediaType));
         videoArea.setManaged("VIDEO".equals(mediaType));
@@ -112,13 +113,15 @@ public class CallView extends VBox {
         backButton.setOnAction(event -> finishAndReturn());
 
         setAlignment(Pos.CENTER);
-        setPadding(new Insets(30));
-        setSpacing(16);
+        setPadding(new Insets(34));
+        setSpacing(18);
         getChildren().addAll(title, contactLabel, statusLabel, videoArea,
                 acceptButton, rejectButton, microphoneButton, cameraButton,
                 endButton, backButton);
         setPrefSize(760, 600);
-        setStyle("-fx-background-color: #f7f9f8;");
+        setStyle("-fx-background-color: #f3f7f5;");
+        acceptButton.setStyle("-fx-background-color: #087f68; -fx-text-fill: white;");
+        endButton.setStyle("-fx-background-color: #c74747; -fx-text-fill: white;");
     }
 
     private void configureInitialState(boolean incoming) {
