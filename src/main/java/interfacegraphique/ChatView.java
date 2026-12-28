@@ -12,6 +12,7 @@ import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
+import javafx.scene.shape.Rectangle;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.Group;
 import javafx.stage.Stage;
@@ -61,9 +62,16 @@ public class ChatView extends BorderPane {
     private Label contactStatus;
     private Label headerInitials;
     private Group headerGroupIcon;
+    private Circle headerAvatarCircle;
+    private Rectangle headerGroupBackground;
     private Button groupInfoButton;
     private Button phoneButton;
     private Button videoButton;
+    private Button audioMeetingButton;
+    private Button videoMeetingButton;
+    private Button endMeetingButton;
+    private final Map<String, String> hostedMeetings = new LinkedHashMap<>();
+    private String pendingMeetingGroup;
     private GroupCreation pendingGroup;
     private String groupToSelect;
     private Label connectionStatus;
@@ -72,8 +80,10 @@ public class ChatView extends BorderPane {
     private String selectedGroupId;
     private String searchText = "";
     private CallView activeCallView;
+    private MeetingView activeMeetingView;
     private Stage chatStage;
     private Scene chatScene;
+    private javafx.event.EventHandler<javafx.stage.WindowEvent> previousCloseHandler;
 
     /** Keeps the original constructor usable by the existing CallView navigation. */
     public ChatView() {
@@ -187,12 +197,14 @@ public class ChatView extends BorderPane {
         sidebar.getChildren().addAll(appTitle, connectionStatus, searchField,
                 tabBar, refreshButton, newGroupButton, contactsScroll, logoutButton);
 
-        Circle avatarCircle = new Circle(23, Color.web("#3f55d4"));
+        headerAvatarCircle = new Circle(23, Color.web("#3f55d4"));
+        headerGroupBackground = groupBackground();
+        headerGroupBackground.setVisible(false);
         headerInitials = new Label("?");
         headerInitials.getStyleClass().add("avatar-text");
         headerGroupIcon = groupGlyph(23);
         headerGroupIcon.setVisible(false);
-        StackPane avatar = new StackPane(avatarCircle, headerInitials, headerGroupIcon);
+        StackPane avatar = new StackPane(headerAvatarCircle, headerGroupBackground, headerInitials, headerGroupIcon);
         contactName = new Label("Select a chat");
         contactName.getStyleClass().add("contact-title");
         contactStatus = new Label("Choose a conversation or an online user");
@@ -208,6 +220,15 @@ public class ChatView extends BorderPane {
         groupInfoButton.setOnAction(event -> showGroupInfo());
         groupInfoButton.setVisible(false);
         groupInfoButton.managedProperty().bind(groupInfoButton.visibleProperty());
+        audioMeetingButton = meetingButton("Start audio meeting", "AUDIO");
+        videoMeetingButton = meetingButton("Start video meeting", "VIDEO");
+        endMeetingButton = new Button("End meeting");
+        endMeetingButton.getStyleClass().add("secondary-button");
+        endMeetingButton.setOnAction(event -> endHostedMeeting());
+        for (Button button : List.of(audioMeetingButton, videoMeetingButton, endMeetingButton)) {
+            button.setVisible(false);
+            button.managedProperty().bind(button.visibleProperty());
+        }
         phoneButton.getStyleClass().add("secondary-button");
         videoButton.getStyleClass().add("secondary-button");
         phoneButton.setTooltip(new Tooltip("Voice call"));
@@ -216,7 +237,8 @@ public class ChatView extends BorderPane {
         videoButton.setOnAction(event -> openCall("VIDEO"));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(10, profile, spacer, phoneButton, videoButton, groupInfoButton);
+        HBox header = new HBox(10, profile, spacer, phoneButton, videoButton, groupInfoButton,
+                audioMeetingButton, videoMeetingButton, endMeetingButton);
         header.getStyleClass().add("chat-header");
         header.setAlignment(Pos.CENTER_LEFT);
 
@@ -345,7 +367,7 @@ public class ChatView extends BorderPane {
     }
 
     private HBox createGroupRow(GroupInfo group) {
-        StackPane avatar = new StackPane(new Circle(23, Color.web("#5965a8")), groupGlyph(22));
+        StackPane avatar = new StackPane(groupBackground(), groupGlyph(22));
         Label name = new Label(group.name());
         name.getStyleClass().add("row-title");
         int count = group.memberNames().size();
@@ -381,42 +403,124 @@ public class ChatView extends BorderPane {
         return new Group(people);
     }
 
+    private static Rectangle groupBackground() {
+        Rectangle background = new Rectangle(46, 46, Color.web("#3f55d4"));
+        background.setArcWidth(22);
+        background.setArcHeight(22);
+        return background;
+    }
+
     private void setGroupHeader(boolean group) {
         headerGroupIcon.setVisible(group);
+        headerGroupBackground.setVisible(group);
+        headerAvatarCircle.setVisible(!group);
         headerInitials.setVisible(!group);
         groupInfoButton.setVisible(group);
         phoneButton.setVisible(!group);
         videoButton.setVisible(!group);
         phoneButton.setManaged(!group);
         videoButton.setManaged(!group);
+        updateMeetingButtons();
+    }
+
+    private Button meetingButton(String label, String mediaType) {
+        Button button = new Button(label);
+        button.getStyleClass().add("secondary-button");
+        button.setOnAction(event -> startGroupMeeting(mediaType));
+        return button;
+    }
+
+    private void updateMeetingButtons() {
+        boolean group = selectedGroupId != null;
+        boolean hosting = group && hostedMeetings.containsKey(selectedGroupId);
+        audioMeetingButton.setVisible(group && !hosting);
+        videoMeetingButton.setVisible(group && !hosting);
+        endMeetingButton.setVisible(hosting);
+        boolean waiting = client == null || pendingMeetingGroup != null;
+        audioMeetingButton.setDisable(waiting);
+        videoMeetingButton.setDisable(waiting);
+        endMeetingButton.setDisable(client == null);
+    }
+
+    private void startGroupMeeting(String mediaType) {
+        String groupId = selectedGroupId;
+        if (client == null || groupId == null || pendingMeetingGroup != null
+                || hostedMeetings.containsKey(groupId)) return;
+        pendingMeetingGroup = groupId;
+        updateMeetingButtons();
+        connectionStatus.setText("Starting " + mediaType.toLowerCase(java.util.Locale.ROOT) + " meeting...");
+        networkExecutor.execute(() -> {
+            try {
+                client.startMeeting(groupId, mediaType);
+            } catch (RuntimeException e) {
+                Platform.runLater(() -> {
+                    if (groupId.equals(pendingMeetingGroup)) pendingMeetingGroup = null;
+                    updateMeetingButtons();
+                    connectionStatus.setText("Could not start meeting: " + readableMessage(e));
+                });
+            }
+        });
+        networkExecutor.schedule(() -> Platform.runLater(() -> {
+            if (groupId.equals(pendingMeetingGroup)) {
+                pendingMeetingGroup = null;
+                updateMeetingButtons();
+                connectionStatus.setText("Meeting start was not confirmed. Check the server before retrying.");
+            }
+        }), 20, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private void endHostedMeeting() {
+        String meetingId = hostedMeetings.get(selectedGroupId);
+        if (client == null || meetingId == null) return;
+        networkExecutor.execute(() -> {
+            try {
+                client.endMeeting(meetingId);
+            } catch (RuntimeException e) {
+                Platform.runLater(() -> connectionStatus.setText("Could not end meeting: " + readableMessage(e)));
+            }
+        });
     }
 
     private void showGroupInfo() {
         GroupInfo group = groups.get(selectedGroupId);
         if (group == null) return;
-        Dialog<ButtonType> dialog = new Dialog<>();
-        dialog.setTitle("Group info");
-        dialog.setHeaderText(group.name() + " · " + group.memberNames().size() + " members");
+        boolean owner = username != null && username.equals(group.owner());
+        PrototypePanel panel = new PrototypePanel(getScene().getWindow(), "Group info");
+        Label name = new Label(group.name() + " - " + group.memberNames().size() + " members");
+        name.setStyle("-fx-font-weight: bold; -fx-text-fill: #1c2340;");
         VBox members = new VBox(8);
         for (String member : group.memberNames()) {
-            members.getChildren().add(new Label(member + (member.equals(group.owner()) ? " (owner)" : "")));
+            Label label = new Label(member + (member.equals(group.owner()) ? " (admin)" : ""));
+            HBox.setHgrow(label, Priority.ALWAYS);
+            HBox row = new HBox(8, label);
+            row.setAlignment(Pos.CENTER_LEFT);
+            if (owner && !member.equals(username)) {
+                Button remove = PrototypePanel.action("Remove", "secondary");
+                remove.setOnAction(event -> { panel.close(); updateGroupMember(group, member, false); });
+                row.getChildren().add(remove);
+            }
+            members.getChildren().add(row);
         }
         ScrollPane scroll = new ScrollPane(members);
         scroll.setFitToWidth(true);
-        scroll.setPrefViewportHeight(160);
-        dialog.getDialogPane().setContent(scroll);
-        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
-        if (username != null && username.equals(group.owner())) {
-            ButtonType add = new ButtonType("Add member", ButtonBar.ButtonData.LEFT);
-            ButtonType remove = new ButtonType("Remove member", ButtonBar.ButtonData.LEFT);
-            dialog.getDialogPane().getButtonTypes().addAll(add, remove);
-            dialog.showAndWait().ifPresent(result -> {
-                if (result == add) changeGroupMember(group, true);
-                else if (result == remove) changeGroupMember(group, false);
-            });
-        } else {
-            dialog.showAndWait();
+        scroll.setPrefViewportHeight(Math.min(180, Math.max(60, group.memberNames().size() * 36)));
+        panel.body.getChildren().addAll(name, scroll);
+        if (owner) {
+            List<String> available = onlineUsers.stream()
+                    .filter(user -> !group.memberNames().contains(user)).sorted().toList();
+            if (!available.isEmpty()) {
+                panel.body.getChildren().add(new Label("Add an online member"));
+                for (String user : available) {
+                    Button add = PrototypePanel.action("+ " + user, "secondary");
+                    add.setOnAction(event -> { panel.close(); updateGroupMember(group, user, true); });
+                    panel.body.getChildren().add(add);
+                }
+            }
         }
+        Button done = PrototypePanel.action("Done", "primary");
+        done.setOnAction(event -> panel.close());
+        panel.footer.getChildren().add(done);
+        panel.show();
     }
 
     private void changeGroupMember(GroupInfo group, boolean add) {
@@ -431,15 +535,18 @@ public class ChatView extends BorderPane {
         dialog.setTitle(add ? "Add member" : "Remove member");
         dialog.setHeaderText(group.name());
         dialog.setContentText("Choose a user:");
-        dialog.showAndWait().ifPresent(user -> networkExecutor.execute(() -> {
+        dialog.showAndWait().ifPresent(user -> updateGroupMember(group, user, add));
+    }
+
+    private void updateGroupMember(GroupInfo group, String user, boolean add) {
+        networkExecutor.execute(() -> {
             try {
                 if (add) client.addGroupMember(group.id(), user);
                 else client.removeGroupMember(group.id(), user);
             } catch (RuntimeException e) {
-                Platform.runLater(() -> connectionStatus.setText(
-                        "Could not update group: " + readableMessage(e)));
+                Platform.runLater(() -> connectionStatus.setText("Could not update group: " + readableMessage(e)));
             }
-        }));
+        });
     }
 
     private void selectGroup(GroupInfo group) {
@@ -554,7 +661,71 @@ public class ChatView extends BorderPane {
     }
 
     private void handlePacket(Packet packet) {
-        if (packet.getType() == PacketType.CALL_REQUEST) {
+        if (packet.getType() == PacketType.MEETING_INVITE) {
+            JsonObject meeting = readObject(packet);
+            if (meeting == null) return;
+            Platform.runLater(() -> showMeetingInvite(meeting));
+        } else if (packet.getType() == PacketType.MEETING_STARTED
+                || packet.getType() == PacketType.MEETING_JOINED) {
+            JsonObject meeting = readObject(packet);
+            if (meeting == null) return;
+            String groupId = stringValue(meeting, "groupId");
+            String meetingId = stringValue(meeting, "meetingId");
+            String token = stringValue(meeting, "token");
+            int port = meeting.has("udpPort") ? meeting.get("udpPort").getAsInt() : 0;
+            boolean hosting = packet.getType() == PacketType.MEETING_STARTED;
+            if (groupId == null || meetingId == null || token == null || port <= 0) return;
+            Platform.runLater(() -> {
+                if (hosting) hostedMeetings.put(groupId, meetingId);
+                if (groupId.equals(pendingMeetingGroup)) pendingMeetingGroup = null;
+                updateMeetingButtons();
+                if (hosting && activeMeetingView == null && activeCallView == null) {
+                    showMeetingView(meeting);
+                }
+                if (activeMeetingView != null && meetingId.equals(activeMeetingView.meetingId())) {
+                    activeMeetingView.activate(token, port, stringList(meeting, "participants"));
+                } else {
+                    networkExecutor.execute(() -> {
+                        try {
+                            if (hosting) client.endMeeting(meetingId);
+                            else client.leaveMeeting(meetingId);
+                        } catch (RuntimeException ignored) { }
+                    });
+                }
+            });
+        } else if (packet.getType() == PacketType.MEETING_REJECTED) {
+            JsonObject meeting = readObject(packet);
+            if (meeting == null) return;
+            String id = stringValue(meeting, "meetingId");
+            String member = stringValue(meeting, "username");
+            Platform.runLater(() -> {
+                if (activeMeetingView != null && activeMeetingView.meetingId().equals(id) && member != null) {
+                    activeMeetingView.notice(member + " declined the invitation.");
+                }
+            });
+        } else if (packet.getType() == PacketType.MEETING_PARTICIPANTS) {
+            JsonObject meeting = readObject(packet);
+            if (meeting == null) return;
+            String meetingId = stringValue(meeting, "meetingId");
+            List<String> names = stringList(meeting, "participants");
+            Platform.runLater(() -> {
+                if (activeMeetingView != null && activeMeetingView.meetingId().equals(meetingId)) {
+                    activeMeetingView.updateParticipants(names);
+                }
+            });
+        } else if (packet.getType() == PacketType.MEETING_ENDED) {
+            JsonObject meeting = readObject(packet);
+            String meetingId = meeting == null ? null : stringValue(meeting, "meetingId");
+            if (meetingId == null) return;
+            Platform.runLater(() -> {
+                hostedMeetings.values().removeIf(meetingId::equals);
+                updateMeetingButtons();
+                connectionStatus.setText("Meeting ended.");
+                if (activeMeetingView != null && activeMeetingView.meetingId().equals(meetingId)) {
+                    activeMeetingView.ended();
+                }
+            });
+        } else if (packet.getType() == PacketType.CALL_REQUEST) {
             JsonObject call = readObject(packet);
             if (call == null) return;
             String caller = stringValue(call, "caller");
@@ -684,15 +855,22 @@ public class ChatView extends BorderPane {
             ReceivedFile file = readReceivedFile(packet);
             if (file == null || !username.equals(file.recipient())) return;
             Platform.runLater(() -> {
-                addMessage(file.sender(), new ChatEntry(file.sender(),
-                        "📎 " + file.fileName() + " (saved in received_files/)", false));
-                updatePreview(file.sender(), "📎 " + file.fileName());
+                addMessage(file.sender(), ChatEntry.file(file.sender(), false,
+                        new FileAttachment(file.fileName(), file.data().length, null, file.data())));
+                updatePreview(file.sender(), "File: " + file.fileName());
                 connectionStatus.setText("File received from " + file.sender());
             });
         } else if (packet.getType() == PacketType.ERROR) {
             String error = readErrorMessage(packet);
             Platform.runLater(() -> {
                 pendingGroup = null;
+                if (pendingMeetingGroup != null) {
+                    pendingMeetingGroup = null;
+                    updateMeetingButtons();
+                }
+                if (activeMeetingView != null && activeMeetingView.isJoining()) {
+                    activeMeetingView.joinFailed(error);
+                }
                 connectionStatus.setText("Network error: " + error);
             });
         }
@@ -743,10 +921,6 @@ public class ChatView extends BorderPane {
                         .sorted(java.util.Comparator.comparing(GroupEntry::time))
                         .map(GroupEntry::entry).toList();
         for (ChatEntry entry : entries) {
-            Label message = new Label(entry.content());
-            message.setWrapText(true);
-            message.setMaxWidth(520);
-            message.getStyleClass().add("bubble-text");
             VBox bubble = new VBox(4);
             bubble.getStyleClass().addAll("message-bubble", entry.outgoing() ? "outgoing-bubble" : "incoming-bubble");
             bubble.setMaxWidth(550);
@@ -755,7 +929,15 @@ public class ChatView extends BorderPane {
                 sender.getStyleClass().add("row-title");
                 bubble.getChildren().add(sender);
             }
-            bubble.getChildren().add(message);
+            if (entry.attachment() != null) {
+                bubble.getChildren().add(fileCard(entry.attachment(), entry.outgoing()));
+            } else {
+                Label message = new Label(entry.content());
+                message.setWrapText(true);
+                message.setMaxWidth(520);
+                message.getStyleClass().add("bubble-text");
+                bubble.getChildren().add(message);
+            }
             String time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
                     .withZone(java.time.ZoneId.systemDefault()).format(entry.time());
             String state = entry.id() == null ? null : sendStates.get(entry.id());
@@ -768,6 +950,132 @@ public class ChatView extends BorderPane {
             messagesBox.getChildren().add(row);
         }
         Platform.runLater(() -> messagesScroll.setVvalue(1.0));
+    }
+
+    private VBox fileCard(FileAttachment file, boolean outgoing) {
+        Color ink = Color.web(outgoing ? "#ffffff" : "#1c2340");
+        SVGPath icon = new SVGPath();
+        icon.setContent("M5 2h9l5 5v15H5z M14 2v6h5 M8 12h8 M8 16h8");
+        icon.setFill(Color.TRANSPARENT);
+        icon.setStroke(ink);
+        icon.setStrokeWidth(1.8);
+        Label name = new Label(file.name());
+        name.setStyle("-fx-text-fill: " + (outgoing ? "white" : "#1c2340") + "; -fx-font-weight: bold;");
+        name.setWrapText(true);
+        name.setMaxWidth(320);
+        Label size = new Label(formatFileSize(file.size()));
+        size.setStyle("-fx-text-fill: " + (outgoing ? "white" : "#666f8c") + "; -fx-font-size: 11px;");
+        HBox heading = new HBox(10, icon, new VBox(2, name, size));
+        heading.setAlignment(Pos.CENTER_LEFT);
+        heading.setCursor(javafx.scene.Cursor.HAND);
+        heading.setOnMouseClicked(event -> {
+            if (event.getButton() == javafx.scene.input.MouseButton.PRIMARY) openAttachment(file);
+        });
+        Button open = new Button("Open");
+        Button save = new Button("Save as");
+        for (Button button : List.of(open, save)) {
+            button.setStyle("-fx-background-color: transparent; -fx-border-color: "
+                    + (outgoing ? "#b8c2ff" : "#dce0ec") + "; -fx-border-radius: 6;"
+                    + " -fx-text-fill: " + (outgoing ? "white" : "#1c2340") + "; -fx-padding: 4 9;");
+        }
+        open.setOnAction(event -> openAttachment(file));
+        save.setOnAction(event -> saveAttachment(file));
+        HBox buttons = new HBox(6, open, save);
+        VBox card = new VBox(7, heading, buttons);
+        card.setAlignment(Pos.CENTER_LEFT);
+        card.setPadding(new Insets(9));
+        card.setStyle("-fx-border-color: " + (outgoing ? "#b8c2ff" : "#dce0ec")
+                + "; -fx-border-style: dashed; -fx-border-radius: 8; -fx-background-radius: 8;");
+        return card;
+    }
+
+    private void openAttachment(FileAttachment file) {
+        if (file.data() != null && isExecutableName(file.name())) {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    "This attachment may run code. Open it only if you trust its sender?",
+                    ButtonType.CANCEL, ButtonType.OK);
+            confirm.setTitle("Open attachment");
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        }
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                if (!java.awt.Desktop.isDesktopSupported()
+                        || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                    throw new IOException("Opening files is unavailable. Use Save as instead.");
+                }
+                Path path = file.source();
+                if (file.data() != null) {
+                    Path directory = java.nio.file.Files.createTempDirectory("whatsapp-attachment-");
+                    directory.toFile().deleteOnExit();
+                    path = directory.resolve(safeFileName(file.name()));
+                    java.nio.file.Files.write(path, file.data());
+                    path.toFile().deleteOnExit();
+                }
+                if (path == null || !java.nio.file.Files.isRegularFile(path)) {
+                    throw new IOException("The original file is no longer available.");
+                }
+                java.awt.Desktop.getDesktop().open(path.toFile());
+            } catch (IOException | RuntimeException e) {
+                Platform.runLater(() -> attachmentError("Could not open file", e));
+            }
+        });
+    }
+
+    private void saveAttachment(FileAttachment file) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Save attachment as");
+        chooser.setInitialFileName(safeFileName(file.name()));
+        java.io.File destination = chooser.showSaveDialog(getScene().getWindow());
+        if (destination == null) return;
+        Path target = destination.toPath();
+        if (java.nio.file.Files.exists(target)) {
+            Alert confirm = new Alert(Alert.AlertType.CONFIRMATION,
+                    "Replace the existing file?", ButtonType.CANCEL, ButtonType.OK);
+            if (confirm.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return;
+        }
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                if (file.data() != null) java.nio.file.Files.write(target, file.data());
+                else if (file.source() != null) java.nio.file.Files.copy(file.source(), target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                else throw new IOException("File contents are unavailable.");
+                Platform.runLater(() -> connectionStatus.setText("Saved " + target.getFileName()));
+            } catch (IOException | RuntimeException e) {
+                Platform.runLater(() -> attachmentError("Could not save file", e));
+            }
+        });
+    }
+
+    private void attachmentError(String title, Exception error) {
+        connectionStatus.setText(title + ": " + readableMessage(error));
+        Alert alert = new Alert(Alert.AlertType.ERROR, readableMessage(error), ButtonType.OK);
+        alert.setTitle(title);
+        alert.setHeaderText(title);
+        alert.showAndWait();
+    }
+
+    private static String safeFileName(String name) {
+        StringBuilder safe = new StringBuilder();
+        for (char c : name.toCharArray()) {
+            safe.append(c < 32 || "/\\:*?\"<>|".indexOf(c) >= 0 ? '_' : c);
+        }
+        String result = safe.toString().trim();
+        while (result.endsWith(".")) result = result.substring(0, result.length() - 1);
+        if (result.isEmpty()) return "attachment";
+        if (result.matches("(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$")) return "_" + result;
+        return result;
+    }
+
+    private static boolean isExecutableName(String name) {
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        return List.of(".exe", ".bat", ".cmd", ".ps1", ".msi", ".jar", ".com", ".scr", ".vbs", ".js", ".lnk", ".url")
+                .stream().anyMatch(lower::endsWith);
+    }
+
+    private static String formatFileSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(java.util.Locale.ROOT, "%.1f KB", bytes / 1024.0);
+        return String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024));
     }
 
     private void updatePreview(String user, String text) {
@@ -817,14 +1125,15 @@ public class ChatView extends BorderPane {
         connectionStatus.setText("Sending " + fileName + "...");
         networkExecutor.execute(() -> {
             try {
+                long size = java.nio.file.Files.size(filePath);
                 client.sendFile(filePath, recipient);
                 Platform.runLater(() -> {
-                    addMessage(recipient, new ChatEntry(username,
-                            "📎 " + fileName + " sent", true));
+                    addMessage(recipient, ChatEntry.file(username, true,
+                            new FileAttachment(fileName, size, filePath.toAbsolutePath(), null)));
                     updatePreview(recipient, "You sent " + fileName);
                     connectionStatus.setText("File sent to " + recipient);
                 });
-            } catch (RuntimeException e) {
+            } catch (IOException | RuntimeException e) {
                 Platform.runLater(() -> connectionStatus.setText(
                         "File was not sent: " + readableMessage(e)));
             }
@@ -833,13 +1142,11 @@ public class ChatView extends BorderPane {
 
     private void createGroup() {
         if (client == null || pendingGroup != null) return;
-        Dialog<GroupCreation> dialog = new Dialog<>();
-        dialog.setTitle("New group");
-        dialog.setHeaderText("Create a group");
-        ButtonType create = new ButtonType("Create group", ButtonBar.ButtonData.OK_DONE);
-        dialog.getDialogPane().getButtonTypes().addAll(create, ButtonType.CANCEL);
+        PrototypePanel panel = new PrototypePanel(getScene().getWindow(), "New group");
         TextField name = new TextField();
         name.setPromptText("Group name");
+        name.setStyle("-fx-background-color: white; -fx-background-radius: 8; -fx-border-color: #dce0ec;"
+                + " -fx-border-radius: 8; -fx-padding: 10 12; -fx-text-fill: #1c2340;");
         VBox choices = new VBox(10);
         List<CheckBox> boxes = new ArrayList<>();
         for (String user : onlineUsers.stream().sorted().toList()) {
@@ -848,44 +1155,55 @@ public class ChatView extends BorderPane {
             choices.getChildren().add(box);
         }
         if (boxes.isEmpty()) {
-            Label hint = new Label("No friends are online. Ask them to log in, then reopen this dialog to add them.");
+            Label hint = new Label("No friends are online. Ask them to log in first.");
             hint.setWrapText(true);
             choices.getChildren().add(hint);
         }
         ScrollPane scroll = new ScrollPane(choices);
         scroll.setFitToWidth(true);
-        scroll.setPrefViewportHeight(150);
-        VBox form = new VBox(10, new Label("Group name"), name, new Label("Select online members"), scroll);
-        form.setPadding(new Insets(12));
-        form.setPrefWidth(340);
-        dialog.getDialogPane().setContent(form);
-        var createButton = dialog.getDialogPane().lookupButton(create);
-        createButton.setDisable(true);
-        name.textProperty().addListener((obs, oldValue, value) ->
-                createButton.setDisable(value == null || value.isBlank() || value.trim().length() > 100));
-        dialog.setResultConverter(button -> button == create
-                ? new GroupCreation(name.getText().trim(), boxes.stream().filter(CheckBox::isSelected)
-                        .map(CheckBox::getText).toList()) : null);
-        dialog.showAndWait().ifPresent(creation -> {
-            pendingGroup = creation;
-            connectionStatus.setText("Creating group...");
-            networkExecutor.execute(() -> {
-                try {
-                    client.createGroup(creation.name());
-                } catch (RuntimeException e) {
-                    Platform.runLater(() -> {
-                        if (pendingGroup == creation) pendingGroup = null;
-                        connectionStatus.setText("Could not create group: " + readableMessage(e));
-                    });
-                }
-            });
-            networkExecutor.schedule(() -> Platform.runLater(() -> {
-                if (pendingGroup == creation) {
-                    pendingGroup = null;
-                    connectionStatus.setText("Group creation timed out. Refresh the chat list before trying again.");
-                }
-            }), 20, java.util.concurrent.TimeUnit.SECONDS);
+        scroll.setPrefViewportHeight(Math.min(160, Math.max(65, boxes.size() * 32)));
+        Label error = new Label();
+        error.setStyle("-fx-text-fill: #c5394a; -fx-font-size: 12px;");
+        error.setWrapText(true);
+        panel.body.getChildren().addAll(name, new Label("Select members"), scroll, error);
+        Button cancel = PrototypePanel.action("Cancel", "secondary");
+        Button create = PrototypePanel.action("Create group", "primary");
+        GroupCreation[] result = new GroupCreation[1];
+        cancel.setOnAction(event -> panel.close());
+        create.setOnAction(event -> {
+            String groupName = name.getText().trim();
+            List<String> members = boxes.stream().filter(CheckBox::isSelected).map(CheckBox::getText).toList();
+            if (groupName.isEmpty() || groupName.length() > 100 || members.isEmpty()) {
+                error.setText("Enter a name of up to 100 characters and select at least one member.");
+                return;
+            }
+            result[0] = new GroupCreation(groupName, members);
+            panel.close();
         });
+        panel.footer.getChildren().addAll(cancel, create);
+        panel.show();
+        if (result[0] != null) submitGroupCreation(result[0]);
+    }
+
+    private void submitGroupCreation(GroupCreation creation) {
+        pendingGroup = creation;
+        connectionStatus.setText("Creating group...");
+        networkExecutor.execute(() -> {
+            try {
+                client.createGroup(creation.name());
+            } catch (RuntimeException e) {
+                Platform.runLater(() -> {
+                    if (pendingGroup == creation) pendingGroup = null;
+                    connectionStatus.setText("Could not create group: " + readableMessage(e));
+                });
+            }
+        });
+        networkExecutor.schedule(() -> Platform.runLater(() -> {
+            if (pendingGroup == creation) {
+                pendingGroup = null;
+                connectionStatus.setText("Group creation timed out. Refresh the chat list before trying again.");
+            }
+        }), 20, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     private void openCall(String mediaType) {
@@ -902,9 +1220,67 @@ public class ChatView extends BorderPane {
     }
 
     private void showIncomingCall(String caller, String callId, String mediaType) {
+        if (activeMeetingView != null) {
+            networkExecutor.execute(() -> {
+                try { client.rejectCall(callId); } catch (RuntimeException ignored) { }
+            });
+            connectionStatus.setText("Call from " + caller + " declined while in a meeting.");
+            return;
+        }
         if (activeCallView != null) return;
         showCallView(new CallView(client, username, caller, mediaType,
                 callId, this::returnToChat));
+    }
+
+    private void showMeetingInvite(JsonObject meeting) {
+        String id = stringValue(meeting, "meetingId");
+        if (id == null) return;
+        if (activeMeetingView != null && id.equals(activeMeetingView.meetingId())) return;
+        if (activeMeetingView != null || activeCallView != null) {
+            networkExecutor.execute(() -> {
+                try { client.rejectMeeting(id); } catch (RuntimeException ignored) { }
+            });
+            connectionStatus.setText("Meeting invitation received while busy.");
+            return;
+        }
+        showMeetingView(meeting);
+    }
+
+    private void showMeetingView(JsonObject meeting) {
+        String id = stringValue(meeting, "meetingId");
+        String groupId = stringValue(meeting, "groupId");
+        String host = stringValue(meeting, "host");
+        String type = stringValue(meeting, "mediaType");
+        if (id == null || getScene() == null || getScene().getWindow() == null) return;
+        GroupInfo group = groups.get(groupId);
+        LinkedHashSet<String> names = new LinkedHashSet<>(stringList(meeting, "participants"));
+        names.addAll(stringList(meeting, "invited"));
+        MeetingView view = new MeetingView(client, username, id, group == null ? "Group meeting" : group.name(),
+                host, type, List.copyOf(names), this::returnToChat);
+        activeMeetingView = view;
+        Stage stage = (Stage) getScene().getWindow();
+        chatStage = stage;
+        chatScene = stage.getScene();
+        previousCloseHandler = stage.getOnCloseRequest();
+        var originalCloseHandler = previousCloseHandler;
+        stage.setOnCloseRequest(event -> {
+            view.closeForWindow();
+            if (originalCloseHandler != null) originalCloseHandler.handle(event);
+        });
+        stage.setScene(new Scene(view, 900, 620));
+        stage.setTitle("WhatsAppV1 - Meeting");
+        stage.centerOnScreen();
+    }
+
+    private static List<String> stringList(JsonObject object, String key) {
+        if (!object.has(key) || !object.get(key).isJsonArray()) return List.of();
+        List<String> result = new ArrayList<>();
+        for (JsonElement element : object.getAsJsonArray(key)) {
+            if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                result.add(element.getAsString());
+            }
+        }
+        return List.copyOf(result);
     }
 
     private void showCallView(CallView callView) {
@@ -918,10 +1294,16 @@ public class ChatView extends BorderPane {
     }
 
     private void returnToChat() {
+        boolean wasMeeting = activeMeetingView != null;
         activeCallView = null;
+        activeMeetingView = null;
         Stage stage = chatStage;
         if (stage == null) return;
         Scene previousScene = chatScene;
+        if (wasMeeting) {
+            stage.setOnCloseRequest(previousCloseHandler);
+            previousCloseHandler = null;
+        }
         chatStage = null;
         chatScene = null;
         if (previousScene != null) stage.setScene(previousScene);
@@ -937,7 +1319,8 @@ public class ChatView extends BorderPane {
             String fileName = readString(input);
             int fileLength = input.readInt();
             if (fileLength < 0 || fileLength != input.available()) return null;
-            return new ReceivedFile(sender, recipient, fileName);
+            byte[] data = input.readNBytes(fileLength);
+            return new ReceivedFile(sender, recipient, fileName, data);
         } catch (IOException | RuntimeException e) {
             return null;
         }
@@ -1002,13 +1385,21 @@ public class ChatView extends BorderPane {
     private record GroupCreation(String name, List<String> members) { }
     private record GroupInfo(String id, String name, String owner, List<String> memberNames) { }
     private record GroupEntry(java.time.Instant time, ChatEntry entry) { }
-    private record ChatEntry(String sender, String content, boolean outgoing, String id, java.time.Instant time) {
+    private record ChatEntry(String sender, String content, boolean outgoing, String id, java.time.Instant time,
+                             FileAttachment attachment) {
+        ChatEntry(String sender, String content, boolean outgoing, String id, java.time.Instant time) {
+            this(sender, content, outgoing, id, time, null);
+        }
         ChatEntry(String sender, String content, boolean outgoing, String id) {
-            this(sender, content, outgoing, id, java.time.Instant.now());
+            this(sender, content, outgoing, id, java.time.Instant.now(), null);
         }
         ChatEntry(String sender, String content, boolean outgoing) {
-            this(sender, content, outgoing, null, java.time.Instant.now());
+            this(sender, content, outgoing, null, java.time.Instant.now(), null);
+        }
+        static ChatEntry file(String sender, boolean outgoing, FileAttachment file) {
+            return new ChatEntry(sender, "", outgoing, null, java.time.Instant.now(), file);
         }
     }
-    private record ReceivedFile(String sender, String recipient, String fileName) { }
+    private record FileAttachment(String name, long size, Path source, byte[] data) { }
+    private record ReceivedFile(String sender, String recipient, String fileName, byte[] data) { }
 }

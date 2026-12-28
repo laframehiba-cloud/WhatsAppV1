@@ -1,0 +1,35 @@
+Started by user Amrani manar
+Running as SYSTEM
+Building in workspace /var/lib/jenkins/workspace/first-job
+[first-job] $ /bin/sh -xe /tmp/jenkins7055752148210512358.sh
++ echo ======================================
+======================================
++ echo ' ENSI - Premier Build Jenkins'
+ ENSI - Premier Build Jenkins
++ echo ======================================
+======================================
+++ date
++ echo 'Date : Wed Dec 23 10:03:16 UTC 2026'
+Date : Wed Dec 23 10:03:16 UTC 2026
+++ whoami
++ echo 'Utilisateur : jenkins'
+Utilisateur : jenkins
+++ hostname
++ echo 'Hostname : ip-172-31-3-193.eu-north-1.compute.internal'
+Hostname : ip-172-31-3-193.eu-north-1.compute.internal
+++ pwd
++ echo 'Repertoire : /var/lib/jenkins/workspace/first-job'
+Repertoire : /var/lib/jenkins/workspace/first-job
++ echo
+
++ echo 'Contenu du Workspace'
+Contenu du Workspace
++ ls -la
+total 0
+drwxr-xr-x. 2 jenkins jenkins  6 Dec 23 10:03 .
+drwxr-xr-x. 3 jenkins jenkins 23 Dec 23 10:03 ..
++ echo
+
++ echo 'Build termine avec succes.'
+Build termine avec succes.
+Finished: SUCCESS
