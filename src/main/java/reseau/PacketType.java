@@ -6,6 +6,7 @@ public enum PacketType {
     LOGIN,
     LOGOUT,
     USER_LIST,
+    USER_LIST_REQUEST,
 
     TEXT_MESSAGE,
     FILE_MESSAGE,
@@ -45,5 +46,7 @@ public enum PacketType {
     AUDIO_DATA,
     VIDEO_DATA,
 
-    ERROR
+    ERROR,
+    MESSAGE_RESULT,
+    LOGIN_OK
 }

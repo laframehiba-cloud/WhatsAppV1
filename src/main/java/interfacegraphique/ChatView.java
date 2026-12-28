@@ -29,7 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
@@ -41,10 +41,15 @@ public class ChatView extends BorderPane {
     private final VBox messagesBox = new VBox(12);
     private final Map<String, List<ChatEntry>> conversations = new ConcurrentHashMap<>();
     private final Map<String, Label> previews = new ConcurrentHashMap<>();
+    private final Map<String, String> sendStates = new java.util.HashMap<>();
     private final LinkedHashSet<String> onlineUsers = new LinkedHashSet<>();
+    private final LinkedHashSet<String> recentChats = new LinkedHashSet<>();
+    private ToggleButton chatsTab;
+    private ToggleButton onlineTab;
     private final Map<String, GroupInfo> groups = new LinkedHashMap<>();
     private final Map<String, LinkedHashMap<String, GroupEntry>> groupMessages = new LinkedHashMap<>();
-    private final ExecutorService networkExecutor;
+    private final ScheduledExecutorService networkExecutor;
+    private long presenceVersion = -1;
     private final Consumer<Packet> packetListener = this::handlePacket;
     private final Consumer<RuntimeException> disconnectListener = error ->
             Platform.runLater(() -> this.connectionStatus.setText("Disconnected from the server."));
@@ -74,7 +79,7 @@ public class ChatView extends BorderPane {
     public ChatView(ChatClient client, String username, List<String> initialUsers) {
         this.client = client;
         this.username = username;
-        networkExecutor = Executors.newSingleThreadExecutor(task -> {
+        networkExecutor = Executors.newSingleThreadScheduledExecutor(task -> {
             Thread thread = new Thread(task, "WhatsApp-Chat-Send");
             thread.setDaemon(true);
             return thread;
@@ -91,6 +96,8 @@ public class ChatView extends BorderPane {
             try {
                 client.addDisconnectListener(disconnectListener);
                 client.addPacketListener(packetListener);
+                networkExecutor.scheduleWithFixedDelay(this::refreshOnlineUsers, 0, 15,
+                        java.util.concurrent.TimeUnit.SECONDS);
                 networkExecutor.execute(() -> {
                     try {
                         client.requestGroups();
@@ -106,101 +113,138 @@ public class ChatView extends BorderPane {
     }
 
     private void buildLayout() {
-        VBox sidebar = new VBox(15);
-        sidebar.setPadding(new Insets(20));
-        sidebar.setPrefWidth(290);
-        sidebar.setStyle("-fx-background-color: #f7f9f8;");
+        getStyleClass().add("chat-shell");
+        getStylesheets().add(getClass().getResource("/css/chat.css").toExternalForm());
+
+        VBox sidebar = new VBox(12);
+        sidebar.getStyleClass().add("chat-sidebar");
+        sidebar.setPrefWidth(300);
+        sidebar.setMinWidth(245);
 
         Label appTitle = new Label("WhatsAppV1");
-        appTitle.setStyle("-fx-font-size: 25px; -fx-font-weight: bold; -fx-text-fill: #128C7E;");
-
+        appTitle.getStyleClass().add("app-title");
         connectionStatus = new Label();
+        connectionStatus.getStyleClass().add("connection-status");
         connectionStatus.setWrapText(true);
-        connectionStatus.setStyle("-fx-text-fill: #128C7E; -fx-font-size: 11px;");
 
         TextField searchField = new TextField();
-        searchField.setPromptText("Search connected users...");
+        searchField.setPromptText("Search chats or users...");
         searchField.textProperty().addListener((obs, oldValue, newValue) -> {
-            searchText = newValue == null ? "" : newValue.trim().toLowerCase();
+            searchText = newValue == null ? "" : newValue.trim().toLowerCase(java.util.Locale.ROOT);
             applyUserFilter();
         });
 
-        Label conversationTitle = new Label("Connected users");
-        conversationTitle.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
+        ToggleGroup tabs = new ToggleGroup();
+        chatsTab = new ToggleButton("Chats");
+        onlineTab = new ToggleButton("Online users");
+        chatsTab.setToggleGroup(tabs);
+        onlineTab.setToggleGroup(tabs);
+        chatsTab.getStyleClass().add("chat-tab");
+        onlineTab.getStyleClass().add("chat-tab");
+        onlineTab.setSelected(true);
+        HBox.setHgrow(chatsTab, Priority.ALWAYS);
+        HBox.setHgrow(onlineTab, Priority.ALWAYS);
+        chatsTab.setMaxWidth(Double.MAX_VALUE);
+        onlineTab.setMaxWidth(Double.MAX_VALUE);
+        HBox tabBar = new HBox(5, chatsTab, onlineTab);
+        tabs.selectedToggleProperty().addListener((obs, oldTab, newTab) -> {
+            if (newTab == null) {
+                if (oldTab != null) oldTab.setSelected(true);
+            } else {
+                refreshContactList();
+            }
+        });
 
-        Button newGroupButton = new Button("+ New Group");
+        Button newGroupButton = new Button("+ New group");
+        newGroupButton.getStyleClass().add("secondary-button");
         newGroupButton.setMaxWidth(Double.MAX_VALUE);
         newGroupButton.setDisable(client == null);
         newGroupButton.setOnAction(event -> createGroup());
+        Button refreshButton = new Button("Refresh users");
+        refreshButton.getStyleClass().add("secondary-button");
+        refreshButton.setMaxWidth(Double.MAX_VALUE);
+        refreshButton.setDisable(client == null);
+        refreshButton.setOnAction(event -> networkExecutor.execute(this::refreshOnlineUsers));
 
+        conversationsList.setSpacing(5);
         ScrollPane contactsScroll = new ScrollPane(conversationsList);
         contactsScroll.setFitToWidth(true);
-        contactsScroll.setStyle("-fx-background-color: transparent;");
+        contactsScroll.getStyleClass().add("contacts-scroll");
         VBox.setVgrow(contactsScroll, Priority.ALWAYS);
 
-        Button logoutButton = new Button("Logout");
+        Button logoutButton = new Button("Log out");
+        logoutButton.getStyleClass().add("secondary-button");
         logoutButton.setMaxWidth(Double.MAX_VALUE);
         logoutButton.setOnAction(event -> logout());
-
         sidebar.getChildren().addAll(appTitle, connectionStatus, searchField,
-                conversationTitle, newGroupButton, contactsScroll, logoutButton);
+                tabBar, refreshButton, newGroupButton, contactsScroll, logoutButton);
 
-        Circle avatarCircle = new Circle(23, Color.web("#128C7E"));
+        Circle avatarCircle = new Circle(23, Color.web("#3f55d4"));
         headerInitials = new Label("?");
-        headerInitials.setStyle("-fx-text-fill: white; -fx-font-weight: bold;");
+        headerInitials.getStyleClass().add("avatar-text");
         StackPane avatar = new StackPane(avatarCircle, headerInitials);
-
-        contactName = new Label("Select a user");
-        contactName.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
-        contactStatus = new Label("Choose someone who is online");
-        contactStatus.setStyle("-fx-text-fill: #777777;");
+        contactName = new Label("Select a chat");
+        contactName.getStyleClass().add("contact-title");
+        contactStatus = new Label("Choose a conversation or an online user");
+        contactStatus.getStyleClass().add("muted-text");
         VBox contactInfo = new VBox(4, contactName, contactStatus);
         HBox profile = new HBox(12, avatar, contactInfo);
         profile.setAlignment(Pos.CENTER_LEFT);
 
         Button phoneButton = new Button("Audio");
-        phoneButton.setTooltip(new Tooltip("Voice call"));
         Button videoButton = new Button("Video");
+        phoneButton.getStyleClass().add("secondary-button");
+        videoButton.getStyleClass().add("secondary-button");
+        phoneButton.setTooltip(new Tooltip("Voice call"));
         videoButton.setTooltip(new Tooltip("Video call"));
         phoneButton.setOnAction(event -> openCall("AUDIO"));
         videoButton.setOnAction(event -> openCall("VIDEO"));
-
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox header = new HBox(15, profile, spacer, phoneButton, videoButton);
-        header.setPadding(new Insets(15));
+        HBox header = new HBox(10, profile, spacer, phoneButton, videoButton);
+        header.getStyleClass().add("chat-header");
         header.setAlignment(Pos.CENTER_LEFT);
-        header.setStyle("-fx-background-color: white;");
 
-        messagesBox.setPadding(new Insets(20));
+        messagesBox.setPadding(new Insets(24));
         messagesScroll = new ScrollPane(messagesBox);
         messagesScroll.setFitToWidth(true);
+        messagesScroll.getStyleClass().add("messages-scroll");
         VBox.setVgrow(messagesScroll, Priority.ALWAYS);
 
         Button attachmentButton = new Button("+");
+        attachmentButton.getStyleClass().add("secondary-button");
         attachmentButton.setTooltip(new Tooltip("Attach a file"));
         attachmentButton.setOnAction(event -> chooseAndSendFile());
         Button emojiButton = new Button(":)");
-        emojiButton.setTooltip(new Tooltip("Emoji"));
+        emojiButton.getStyleClass().add("secondary-button");
+        emojiButton.setTooltip(new Tooltip("Choose an emoji"));
         messageField = new TextField();
         messageField.setPromptText("Type a message...");
+        emojiButton.setOnAction(event -> {
+            ContextMenu menu = new ContextMenu();
+            for (String emoji : List.of(Character.toString(0x1F600), Character.toString(0x1F44D),
+                    Character.toString(0x2764) + Character.toString(0xFE0F), Character.toString(0x1F602))) {
+                MenuItem item = new MenuItem(emoji);
+                item.setOnAction(e -> {
+                    messageField.appendText(emoji);
+                    messageField.requestFocus();
+                });
+                menu.getItems().add(item);
+            }
+            menu.show(emojiButton, javafx.geometry.Side.TOP, 0, 0);
+        });
         HBox.setHgrow(messageField, Priority.ALWAYS);
         Button sendButton = new Button("Send");
-        sendButton.setStyle("-fx-background-color: #128C7E; -fx-text-fill: white;");
+        sendButton.getStyleClass().add("primary-button");
         sendButton.setOnAction(event -> sendMessage());
         messageField.setOnAction(event -> sendMessage());
-
         HBox inputArea = new HBox(10, attachmentButton, emojiButton, messageField, sendButton);
+        inputArea.getStyleClass().add("chat-composer");
         inputArea.setAlignment(Pos.CENTER);
-        inputArea.setPadding(new Insets(15));
-        inputArea.setStyle("-fx-background-color: white;");
-
         VBox chatArea = new VBox(header, messagesScroll, inputArea);
-        VBox.setVgrow(messagesScroll, Priority.ALWAYS);
         setLeft(sidebar);
         setCenter(chatArea);
-        setPrefSize(1000, 650);
-        setStyle("-fx-background-color: #eaf0ed;");
+        setPrefSize(1100, 700);
     }
 
     private void updateUsers(List<String> users) {
@@ -209,12 +253,12 @@ public class ChatView extends BorderPane {
         for (String user : users) {
             if (user != null && !user.isBlank() && !user.equals(username)) onlineUsers.add(user);
         }
+        onlineTab.setText("Online users (" + onlineUsers.size() + ")");
+        previews.forEach((user, label) -> {
+            if (!conversations.containsKey(user)) label.setText(onlineUsers.contains(user) ? "Online" : "Offline");
+        });
 
-        conversationsList.getChildren().clear();
-        previews.keySet().retainAll(onlineUsers);
-        for (String user : onlineUsers) conversationsList.getChildren().add(createUserRow(user));
-        for (GroupInfo group : groups.values()) conversationsList.getChildren().add(createGroupRow(group));
-        applyUserFilter();
+        refreshContactList();
 
         if (previousSelection != null) {
             selectedUser = previousSelection;
@@ -222,23 +266,56 @@ public class ChatView extends BorderPane {
             headerInitials.setText(initials(previousSelection));
             boolean online = onlineUsers.contains(previousSelection);
             contactStatus.setText(online ? "Online" : "Offline");
-            contactStatus.setStyle(online ? "-fx-text-fill: #128C7E;" : "-fx-text-fill: #888888;");
+            contactStatus.getStyleClass().setAll(online ? "online-text" : "muted-text");
             renderConversation();
         }
         if (onlineUsers.isEmpty()) connectionStatus.setText("Connected; no other users are online.");
         else if (client != null) connectionStatus.setText("Connected as " + username);
     }
 
+    private void refreshOnlineUsers() {
+        if (client == null || !client.isConnected()) return;
+        try {
+            client.requestOnlineUsers();
+        } catch (RuntimeException e) {
+            Platform.runLater(() -> connectionStatus.setText("Could not refresh users: " + readableMessage(e)));
+        }
+    }
+
+    private void refreshContactList() {
+        if (chatsTab == null || onlineTab == null) return;
+        conversationsList.getChildren().clear();
+        boolean online = onlineTab.isSelected();
+        for (String user : online ? onlineUsers : recentChats) {
+            conversationsList.getChildren().add(createUserRow(user));
+        }
+        if (!online) {
+            for (GroupInfo group : groups.values()) conversationsList.getChildren().add(createGroupRow(group));
+        }
+        if (conversationsList.getChildren().isEmpty()) {
+            Label empty = new Label(online ? "No other users are online." : "No chats yet. Open Online users to start a chat.");
+            empty.setWrapText(true);
+            empty.getStyleClass().add("empty-list");
+            conversationsList.getChildren().add(empty);
+        }
+        applyUserFilter();
+    }
+
     private HBox createUserRow(String user) {
-        Circle circle = new Circle(23, Color.web("#128C7E"));
+        Circle circle = new Circle(23, Color.web("#3f55d4"));
         Label initialLabel = new Label(initials(user));
-        initialLabel.setStyle("-fx-text-fill: white; -fx-font-weight: bold;");
+        initialLabel.getStyleClass().add("avatar-text");
         StackPane avatar = new StackPane(circle, initialLabel);
 
         Label nameLabel = new Label(user);
-        nameLabel.setStyle("-fx-font-weight: bold; -fx-font-size: 14px;");
-        Label previewLabel = previews.computeIfAbsent(user, ignored -> new Label("Online"));
-        previewLabel.setStyle("-fx-text-fill: #777777;");
+        nameLabel.getStyleClass().add("row-title");
+        Label previewLabel = new Label();
+        Label savedPreview = previews.get(user);
+        previewLabel.textProperty().bind(savedPreview == null
+                ? previews.computeIfAbsent(user, ignored -> new Label(onlineUsers.contains(user) ? "Online" : "Offline")).textProperty()
+                : savedPreview.textProperty());
+        previewLabel.getStyleClass().add("muted-text");
+        previewLabel.setMaxWidth(180);
         VBox details = new VBox(5, nameLabel, previewLabel);
         HBox.setHgrow(details, Priority.ALWAYS);
 
@@ -246,7 +323,8 @@ public class ChatView extends BorderPane {
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(10));
         row.setUserData(user);
-        row.setStyle("-fx-background-color: white; -fx-background-radius: 12;");
+        row.getStyleClass().add("contact-row");
+        if (user.equals(selectedUser)) row.getStyleClass().add("selected-row");
         row.setOnMouseClicked(event -> selectUser(user));
         return row;
     }
@@ -258,7 +336,8 @@ public class ChatView extends BorderPane {
         row.setAlignment(Pos.CENTER_LEFT);
         row.setPadding(new Insets(15));
         row.setUserData(group);
-        row.setStyle("-fx-background-color: white; -fx-background-radius: 12;");
+        row.getStyleClass().add("contact-row");
+        if (group.id().equals(selectedGroupId)) row.getStyleClass().add("selected-row");
         row.setOnMouseClicked(event -> selectGroup(group));
         if (username != null && username.equals(group.owner())) {
             MenuItem add = new MenuItem("Add member");
@@ -300,6 +379,9 @@ public class ChatView extends BorderPane {
         contactName.setText(group.name());
         headerInitials.setText(initials(group.name()));
         contactStatus.setText(group.memberNames().size() + " members");
+        contactStatus.getStyleClass().setAll("muted-text");
+        chatsTab.setSelected(true);
+        refreshContactList();
         renderConversation();
         requestGroupPage(group.id(), 0);
     }
@@ -320,8 +402,11 @@ public class ChatView extends BorderPane {
         selectedUser = user;
         contactName.setText(user);
         headerInitials.setText(initials(user));
-        contactStatus.setText("Online");
-        contactStatus.setStyle("-fx-text-fill: #128C7E;");
+        contactStatus.setText(onlineUsers.contains(user) ? "Online" : "Offline");
+        contactStatus.getStyleClass().setAll(onlineUsers.contains(user) ? "online-text" : "muted-text");
+        recentChats.add(user);
+        chatsTab.setSelected(true);
+        refreshContactList();
         renderConversation();
     }
 
@@ -331,7 +416,7 @@ public class ChatView extends BorderPane {
                 Object data = row.getUserData();
                 String name = data instanceof String user ? user
                         : data instanceof GroupInfo group ? group.name() : "";
-                boolean matches = name.toLowerCase().contains(searchText);
+                boolean matches = name.toLowerCase(java.util.Locale.ROOT).contains(searchText);
                 row.setVisible(matches);
                 row.setManaged(matches);
             }
@@ -365,25 +450,35 @@ public class ChatView extends BorderPane {
         }
 
         JsonObject request = new JsonObject();
+        String messageId = java.util.UUID.randomUUID().toString();
         request.addProperty("to", recipient);
         request.addProperty("content", content);
+        request.addProperty("clientMessageId", messageId);
         Packet packet = new Packet(PacketType.TEXT_MESSAGE,
                 request.toString().getBytes(StandardCharsets.UTF_8));
+        sendStates.put(messageId, "Sending…");
+        addMessage(recipient, new ChatEntry(username, content, true, messageId));
+        updatePreview(recipient, "You: " + content);
         messageField.clear();
 
         networkExecutor.execute(() -> {
             try {
                 client.send(packet);
-                Platform.runLater(() -> {
-                    addMessage(recipient, new ChatEntry(username, content, true));
-                    updatePreview(recipient, "You: " + content);
-                    connectionStatus.setText("Connected as " + username);
-                });
             } catch (RuntimeException e) {
-                Platform.runLater(() -> connectionStatus.setText(
-                        "Message was not sent: " + readableMessage(e)));
+                Platform.runLater(() -> setSendState(recipient, messageId, "Failed: " + readableMessage(e)));
             }
         });
+        java.util.concurrent.CompletableFuture.delayedExecutor(10, java.util.concurrent.TimeUnit.SECONDS)
+                .execute(() -> Platform.runLater(() -> {
+                    if ("Sending…".equals(sendStates.get(messageId))) {
+                        setSendState(recipient, messageId, "Unconfirmed — check the server connection");
+                    }
+                }));
+    }
+
+    private void setSendState(String peer, String id, String state) {
+        sendStates.put(id, state);
+        if (peer.equals(selectedUser)) renderConversation();
     }
 
     private void handlePacket(Packet packet) {
@@ -453,7 +548,24 @@ public class ChatView extends BorderPane {
             });
         } else if (packet.getType() == PacketType.USER_LIST) {
             List<String> users = readUsers(packet);
-            Platform.runLater(() -> updateUsers(users));
+            JsonObject body = readObject(packet);
+            long version = body != null && body.has("version") ? body.get("version").getAsLong() : -1;
+            Platform.runLater(() -> {
+                if (version < presenceVersion) return;
+                presenceVersion = version;
+                updateUsers(users);
+            });
+        } else if (packet.getType() == PacketType.MESSAGE_RESULT) {
+            JsonObject result = readObject(packet);
+            if (result == null) return;
+            String id = stringValue(result, "clientMessageId");
+            String status = stringValue(result, "status");
+            boolean sent = result.has("sent") && result.get("sent").isJsonPrimitive()
+                    && result.get("sent").getAsBoolean();
+            if (id != null) Platform.runLater(() -> {
+                sendStates.put(id, sent ? "Sent" : "Failed: " + (status == null ? "Server rejected message" : status));
+                renderConversation();
+            });
         } else if (packet.getType() == PacketType.TEXT_MESSAGE) {
             JsonObject message = readObject(packet);
             if (message == null) return;
@@ -494,19 +606,30 @@ public class ChatView extends BorderPane {
             time = java.time.Instant.EPOCH;
         }
         groupMessages.computeIfAbsent(groupId, ignored -> new LinkedHashMap<>())
-                .putIfAbsent(id, new GroupEntry(time, new ChatEntry(from, content, from.equals(username))));
+                .putIfAbsent(id, new GroupEntry(time, new ChatEntry(from, content, from.equals(username), null, time)));
         if (groupId.equals(selectedGroupId)) renderConversation();
     }
 
     private void addMessage(String peer, ChatEntry entry) {
         conversations.computeIfAbsent(peer, ignored -> new ArrayList<>()).add(entry);
+        if (recentChats.add(peer)) refreshContactList();
         if (peer.equals(selectedUser)) renderConversation();
     }
 
     private void renderConversation() {
         messagesBox.getChildren().clear();
         if (selectedUser == null && selectedGroupId == null) {
-            messagesBox.getChildren().add(new Label("Select a connected user or group to start chatting."));
+            Label title = new Label("Your messages");
+            title.getStyleClass().add("empty-title");
+            Label hint = new Label("Open Online users to choose someone to chat with.");
+            hint.getStyleClass().add("muted-text");
+            hint.setWrapText(true);
+            VBox empty = new VBox(8, title, hint);
+            empty.getStyleClass().add("empty-card");
+            empty.setMaxWidth(360);
+            HBox centered = new HBox(empty);
+            centered.setAlignment(Pos.CENTER);
+            messagesBox.getChildren().add(centered);
             return;
         }
         Iterable<ChatEntry> entries = selectedGroupId == null
@@ -515,14 +638,27 @@ public class ChatView extends BorderPane {
                         .sorted(java.util.Comparator.comparing(GroupEntry::time))
                         .map(GroupEntry::entry).toList();
         for (ChatEntry entry : entries) {
-            Label message = new Label((entry.outgoing() ? "You" : entry.sender()) + ": " + entry.content());
+            Label message = new Label(entry.content());
             message.setWrapText(true);
-            message.setMaxWidth(560);
-            message.setPadding(new Insets(10));
-            message.setStyle(entry.outgoing()
-                    ? "-fx-background-color: #dcf8c6; -fx-background-radius: 12;"
-                    : "-fx-background-color: white; -fx-background-radius: 12;");
-            HBox row = new HBox(message);
+            message.setMaxWidth(520);
+            message.getStyleClass().add("bubble-text");
+            VBox bubble = new VBox(4);
+            bubble.getStyleClass().addAll("message-bubble", entry.outgoing() ? "outgoing-bubble" : "incoming-bubble");
+            bubble.setMaxWidth(550);
+            if (!entry.outgoing() && selectedGroupId != null) {
+                Label sender = new Label(entry.sender());
+                sender.getStyleClass().add("row-title");
+                bubble.getChildren().add(sender);
+            }
+            bubble.getChildren().add(message);
+            String time = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                    .withZone(java.time.ZoneId.systemDefault()).format(entry.time());
+            String state = entry.id() == null ? null : sendStates.get(entry.id());
+            Label status = new Label(state == null ? time : time + "  " + state);
+            status.setWrapText(true);
+            status.getStyleClass().add("bubble-status");
+            bubble.getChildren().add(status);
+            HBox row = new HBox(bubble);
             row.setAlignment(entry.outgoing() ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT);
             messagesBox.getChildren().add(row);
         }
@@ -530,8 +666,7 @@ public class ChatView extends BorderPane {
     }
 
     private void updatePreview(String user, String text) {
-        Label preview = previews.get(user);
-        if (preview != null) preview.setText(text);
+        previews.computeIfAbsent(user, ignored -> new Label()).setText(text);
     }
 
     private void logout() {
@@ -551,6 +686,8 @@ public class ChatView extends BorderPane {
         networkExecutor.shutdown();
         Stage stage = (Stage) getScene().getWindow();
         stage.setScene(new Scene(new LoginView(), 500, 450));
+        stage.getScene().getStylesheets().add(getClass().getResource("/css/login.css").toExternalForm());
+        stage.setResizable(false);
         stage.setTitle("WhatsAppV1 - Login");
     }
 
@@ -720,6 +857,13 @@ public class ChatView extends BorderPane {
 
     private record GroupInfo(String id, String name, String owner, List<String> memberNames) { }
     private record GroupEntry(java.time.Instant time, ChatEntry entry) { }
-    private record ChatEntry(String sender, String content, boolean outgoing) { }
+    private record ChatEntry(String sender, String content, boolean outgoing, String id, java.time.Instant time) {
+        ChatEntry(String sender, String content, boolean outgoing, String id) {
+            this(sender, content, outgoing, id, java.time.Instant.now());
+        }
+        ChatEntry(String sender, String content, boolean outgoing) {
+            this(sender, content, outgoing, null, java.time.Instant.now());
+        }
+    }
     private record ReceivedFile(String sender, String recipient, String fileName) { }
 }

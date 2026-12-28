@@ -6,9 +6,19 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class ClientManager {
+    private final AccountStore accounts = new AccountStore();
+
+    AccountStore accounts() { return accounts; }
 
     private final ConcurrentHashMap<String, ClientHandler> clients =
             new ConcurrentHashMap<>();
+    private long presenceVersion;
+
+    record Presence(long version, List<String> users) { }
+
+    synchronized Presence presence() {
+        return new Presence(presenceVersion, new ArrayList<>(clients.keySet()));
+    }
     private final GroupRegistry groupRegistry = new GroupRegistry();
     private final MeetingRegistry meetingRegistry = new MeetingRegistry();
     private final CallRegistry callRegistry = new CallRegistry();
@@ -31,23 +41,25 @@ public class ClientManager {
     }
 
     /** Atomically registers a username only when it is not already connected. */
-    public boolean registerIfAbsent(String username, ClientHandler handler) {
+    public synchronized boolean registerIfAbsent(String username, ClientHandler handler) {
         if (username == null || username.isBlank() || handler == null) {
             throw new IllegalArgumentException(
                     "Nom d'utilisateur ou client invalide."
             );
         }
-        return clients.putIfAbsent(username, handler) == null;
+        boolean registered = clients.putIfAbsent(username, handler) == null;
+        if (registered) presenceVersion++;
+        return registered;
     }
 
     // Supprimer un utilisateur déconnecté
-    public void unregister(String username, ClientHandler handler) {
+    public synchronized void unregister(String username, ClientHandler handler) {
 
         if (username == null || handler == null) {
             return;
         }
 
-        clients.remove(username, handler);
+        if (clients.remove(username, handler)) presenceVersion++;
 
         System.out.println(username + " est déconnecté.");
     }
@@ -61,9 +73,7 @@ public class ClientManager {
             return false;
         }
 
-        handler.send(packet);
-
-        return true;
+        return handler.send(packet);
     }
 
     // Envoyer un paquet à tous les utilisateurs connectés

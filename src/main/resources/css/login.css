@@ -1,15 +1,15 @@
 
 .root {
-    -fx-background-color: #F5F0E8;
+    -fx-background-color: #1c2340;
     -fx-font-family: "Segoe UI";
 }
 
 .label {
-    -fx-text-fill: #49382F;
+    -fx-text-fill: #1c2340;
 }
 
 .button {
-    -fx-background-color: #80634F;
+    -fx-background-color: #3f55d4;
     -fx-text-fill: white;
     -fx-font-size: 14px;
     -fx-font-weight: bold;
@@ -19,13 +19,13 @@
 }
 
 .button:hover {
-    -fx-background-color: #654B3B;
+    -fx-background-color: #3447b4;
 }
 
 .text-field,
 .password-field {
     -fx-background-color: white;
-    -fx-border-color: #D8C9B9;
+    -fx-border-color: #dce0ec;
     -fx-border-radius: 8px;
     -fx-background-radius: 8px;
     -fx-padding: 12px;
@@ -34,5 +34,11 @@
 
 .text-field:focused,
 .password-field:focused {
-    -fx-border-color: #80634F;
+    -fx-border-color: #3f55d4;
+}
+
+.login-card {
+    -fx-background-color: white;
+    -fx-background-radius: 14;
+    -fx-padding: 30;
 }

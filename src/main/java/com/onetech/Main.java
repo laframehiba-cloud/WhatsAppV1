@@ -13,7 +13,7 @@ public class Main extends Application {
 
         LoginView loginView = new LoginView();
 
-        Scene scene = new Scene(loginView, 500, 450);
+        Scene scene = new Scene(loginView, 560, 620);
 
         // Apply the login CSS stylesheet
         scene.getStylesheets().add(

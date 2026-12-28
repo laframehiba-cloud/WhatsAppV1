@@ -29,6 +29,7 @@ public class LoginView extends VBox {
     private final TextField usernameField;
     private final PasswordField passwordField;
     private final Button loginButton;
+    private final Button registerButton;
     private final Label messageLabel;
     private volatile Consumer<Packet> currentLoginListener;
     private volatile Consumer<RuntimeException> currentDisconnectListener;
@@ -43,39 +44,47 @@ public class LoginView extends VBox {
         usernameField.setPromptText("Username");
 
         passwordField = new PasswordField();
-        passwordField.setPromptText("Password is not checked by the server yet");
-        passwordField.setDisable(true);
+        passwordField.setPromptText("Password");
 
-        Label passwordNote = new Label("The server currently checks only the username.");
+        Label passwordNote = new Label("New here? Create an account with at least 8 password characters.");
         passwordNote.setWrapText(true);
         passwordNote.setStyle("-fx-text-fill: #777777; -fx-font-size: 11px;");
 
         loginButton = new Button("Connect");
         loginButton.setMaxWidth(Double.MAX_VALUE);
+        registerButton = new Button("Create account");
+        registerButton.setMaxWidth(Double.MAX_VALUE);
 
         messageLabel = new Label();
         messageLabel.setWrapText(true);
 
-        loginButton.setOnAction(event -> startLogin());
-        usernameField.setOnAction(event -> startLogin());
+        loginButton.setOnAction(event -> startLogin(false));
+        registerButton.setOnAction(event -> startLogin(true));
+        usernameField.setOnAction(event -> passwordField.requestFocus());
+        passwordField.setOnAction(event -> startLogin(false));
 
         setAlignment(Pos.CENTER);
-        setPadding(new Insets(40));
-        setSpacing(15);
-        setMaxWidth(350);
-        getChildren().addAll(title, subtitle, usernameField, passwordField,
-                passwordNote, loginButton, messageLabel);
+        setPadding(new Insets(24));
+        setStyle("-fx-background-color: #1c2340;");
+        VBox card = new VBox(12, title, subtitle, usernameField, passwordField,
+                passwordNote, loginButton, registerButton, messageLabel);
+        card.getStyleClass().add("login-card");
+        card.setMaxWidth(370);
+        getChildren().add(card);
     }
 
-    private void startLogin() {
+    private void startLogin(boolean registering) {
         String username = usernameField.getText().trim();
-        if (username.isEmpty()) {
-            messageLabel.setText("Enter a username.");
+        String password = passwordField.getText();
+        if (username.isEmpty() || password.isEmpty()) {
+            messageLabel.setText("Enter a username and password.");
             return;
         }
 
         loginButton.setDisable(true);
+        registerButton.setDisable(true);
         usernameField.setDisable(true);
+        passwordField.setDisable(true);
         messageLabel.setText("Connecting to the server...");
 
         ChatClient client = new ChatClient();
@@ -103,7 +112,7 @@ public class LoginView extends VBox {
                     client.disconnect();
                     return;
                 }
-                client.login(username);
+                client.login(username, password, registering);
             } catch (RuntimeException e) {
                 if (completed.compareAndSet(false, true)) {
                     Platform.runLater(() -> showLoginError(client,
@@ -113,7 +122,7 @@ public class LoginView extends VBox {
         }, "WhatsApp-Login-Connect");
         connectionThread.setDaemon(true);
         connectionThread.start();
-        java.util.concurrent.CompletableFuture.delayedExecutor(10, java.util.concurrent.TimeUnit.SECONDS)
+        java.util.concurrent.CompletableFuture.delayedExecutor(30, java.util.concurrent.TimeUnit.SECONDS)
                 .execute(() -> {
                     if (completed.compareAndSet(false, true)) {
                         Platform.runLater(() -> showLoginError(client, "Login timed out. Please try again."));
@@ -131,7 +140,7 @@ public class LoginView extends VBox {
             return;
         }
 
-        if (packet.getType() != PacketType.USER_LIST || completed.get()) return;
+        if (packet.getType() != PacketType.LOGIN_OK || completed.get()) return;
 
         List<String> users = readUsers(packet);
         if (!users.contains(username) || !completed.compareAndSet(false, true)) return;
@@ -154,6 +163,7 @@ public class LoginView extends VBox {
         currentDisconnectListener = null;
         Stage stage = (Stage) getScene().getWindow();
         stage.setScene(new Scene(chatView, 1000, 650));
+        stage.setResizable(true);
         stage.setTitle("WhatsAppV1 - " + username);
         stage.centerOnScreen();
         messageLabel.setText("Connection successful.");
@@ -162,7 +172,10 @@ public class LoginView extends VBox {
     private void showLoginError(ChatClient client, String message) {
         client.disconnect();
         loginButton.setDisable(false);
+        registerButton.setDisable(false);
         usernameField.setDisable(false);
+        passwordField.setDisable(false);
+        passwordField.clear();
         messageLabel.setText(message);
     }
 

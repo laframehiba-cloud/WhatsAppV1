@@ -23,28 +23,39 @@ public class ChatClient {
     private final CopyOnWriteArrayList<Consumer<RuntimeException>> disconnectListeners =
             new CopyOnWriteArrayList<>();
 
-    public ChatClient() {
-        connection = new ClientConnection();
+    private final int port;
+
+    public ChatClient() { this(5000); }
+
+    public ChatClient(int port) {
+        this.port = port;
+        connection = new ClientConnection("localhost", port);
     }
 
     // Connexion au serveur
     public void connect() {
 
         if (connection == null || !connection.isConnected()) {
-            connection = new ClientConnection();
+            connection = new ClientConnection("localhost", port);
             connection.connect();
         }
     }
 
     public void login(String username) {
+        login(username, "", false);
+    }
+
+    public void login(String username, String password, boolean register) {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("Le nom d'utilisateur est obligatoire.");
         }
         String normalized = username.trim();
         JsonObject request = new JsonObject();
         request.addProperty("username", normalized);
-        sendJson(PacketType.LOGIN, request);
+        request.addProperty("password", password);
+        request.addProperty("register", register);
         this.username = normalized;
+        sendJson(PacketType.LOGIN, request);
     }
 
     public String getUsername() {
@@ -93,6 +104,10 @@ public class ChatClient {
 
     public void requestGroups() {
         send(new Packet(PacketType.GROUP_LIST_REQUEST, new byte[0]));
+    }
+
+    public void requestOnlineUsers() {
+        send(new Packet(PacketType.USER_LIST_REQUEST, new byte[0]));
     }
 
     public void addGroupMember(String groupId, String username) {

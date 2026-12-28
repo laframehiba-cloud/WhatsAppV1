@@ -118,6 +118,10 @@ public class ClientHandler implements Runnable {
             case LOGOUT:
                 closeConnection();
                 break;
+            case USER_LIST_REQUEST:
+                if (username != null && clientManager != null) sendUserList(false);
+                else sendError("Connect before requesting online users.");
+                break;
 
             case TEXT_MESSAGE:
                 handleTextMessage(packet);
@@ -240,12 +244,33 @@ public class ClientHandler implements Runnable {
                 return;
             }
 
+            String password = object.has("password") && object.get("password").isJsonPrimitive()
+                    && object.getAsJsonPrimitive("password").isString()
+                    ? object.get("password").getAsString() : "";
+            boolean registering = object.has("register") && object.get("register").isJsonPrimitive()
+                    && object.get("register").getAsBoolean();
+            try {
+                if (registering) clientManager.accounts().register(requestedUsername, password);
+                if (!registering && !clientManager.accounts().verify(requestedUsername, password)) {
+                    sendError("Incorrect username or password. Create an account first if you are new.");
+                    return;
+                }
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                sendError(e.getMessage());
+                return;
+            }
+
             if (!clientManager.registerIfAbsent(requestedUsername, this)) {
                 sendError("Ce nom d'utilisateur est déjà utilisé.");
                 return;
             }
 
             username = requestedUsername;
+            JsonObject authenticated = new JsonObject();
+            JsonArray users = new JsonArray();
+            for (String user : clientManager.getConnectedUsers()) users.add(user);
+            authenticated.add("users", users);
+            sendJson(PacketType.LOGIN_OK, authenticated);
 
             System.out.println("Connexion réussie pour : " + username);
 
@@ -320,8 +345,17 @@ public class ClientHandler implements Runnable {
             );
 
             if (!sent) {
-                sendError("Utilisateur introuvable : " + recipient);
+                if (object.has("clientMessageId")) {
+                    sendMessageResult(object.get("clientMessageId").getAsString(), false,
+                            "Recipient is offline or unavailable.");
+                } else {
+                    sendError("Utilisateur introuvable : " + recipient);
+                }
                 return;
+            }
+
+            if (object.has("clientMessageId")) {
+                sendMessageResult(object.get("clientMessageId").getAsString(), true, "Sent");
             }
 
             System.out.println(
@@ -331,6 +365,14 @@ public class ClientHandler implements Runnable {
         } catch (JsonParseException | IllegalStateException e) {
             sendError("JSON du message invalide.");
         }
+    }
+
+    private void sendMessageResult(String id, boolean sent, String status) {
+        JsonObject result = new JsonObject();
+        result.addProperty("clientMessageId", id);
+        result.addProperty("sent", sent);
+        result.addProperty("status", status);
+        sendJson(PacketType.MESSAGE_RESULT, result);
     }
 
     /*
@@ -500,6 +542,10 @@ public class ClientHandler implements Runnable {
     }
 
     private void sendUserList() {
+        sendUserList(true);
+    }
+
+    private void sendUserList(boolean broadcast) {
 
         if (clientManager == null) {
             return;
@@ -508,7 +554,9 @@ public class ClientHandler implements Runnable {
         JsonObject response = new JsonObject();
         JsonArray users = new JsonArray();
 
-        for (String connectedUser : clientManager.getConnectedUsers()) {
+        ClientManager.Presence presence = clientManager.presence();
+        response.addProperty("version", presence.version());
+        for (String connectedUser : presence.users()) {
             users.add(connectedUser);
         }
 
@@ -519,7 +567,8 @@ public class ClientHandler implements Runnable {
                 gson.toJson(response).getBytes(StandardCharsets.UTF_8)
         );
 
-        clientManager.broadcast(packet);
+        if (broadcast) clientManager.broadcast(packet);
+        else send(packet);
     }
 
     private void handleGroupCreate(Packet packet) {
@@ -1007,10 +1056,10 @@ public class ClientHandler implements Runnable {
         send(packet);
     }
 
-    public synchronized void send(Packet packet) {
+    public synchronized boolean send(Packet packet) {
 
         if (packet == null || !running || clientSocket.isClosed()) {
-            return;
+            return false;
         }
 
         try {
@@ -1024,6 +1073,7 @@ public class ClientHandler implements Runnable {
             output.writeInt(payload.length);
             output.write(payload);
             output.flush();
+            return true;
 
         } catch (IOException e) {
             System.out.println(
@@ -1031,6 +1081,7 @@ public class ClientHandler implements Runnable {
             );
 
             closeConnection();
+            return false;
         }
     }
 

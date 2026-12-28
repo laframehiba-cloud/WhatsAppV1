@@ -1,0 +1,144 @@
+.chat-shell {
+    -fx-background-color: #eef0f7;
+    -fx-font-family: "Segoe UI";
+    -fx-font-size: 13px;
+}
+
+.chat-shell .label {
+    -fx-text-fill: #1c2340;
+}
+
+.chat-sidebar {
+    -fx-background-color: white;
+    -fx-border-color: transparent #dce0ec transparent transparent;
+    -fx-padding: 22px 16px 16px 16px;
+}
+
+.chat-shell .app-title {
+    -fx-font-size: 25px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #1c2340;
+}
+
+.chat-shell .connection-status, .chat-shell .online-text {
+    -fx-text-fill: #23875a;
+    -fx-font-size: 12px;
+}
+
+.chat-shell .muted-text, .chat-shell .empty-list {
+    -fx-text-fill: #666f8c;
+    -fx-font-size: 12px;
+}
+
+.chat-shell .text-field {
+    -fx-background-color: white;
+    -fx-background-radius: 8px;
+    -fx-border-color: #dce0ec;
+    -fx-border-radius: 8px;
+    -fx-padding: 11px 12px;
+    -fx-text-fill: #1c2340;
+    -fx-prompt-text-fill: #777f99;
+}
+
+.chat-shell .text-field:focused {
+    -fx-border-color: #3f55d4;
+}
+
+.chat-shell .button, .chat-shell .chat-tab {
+    -fx-cursor: hand;
+    -fx-background-radius: 8px;
+    -fx-padding: 9px 12px;
+    -fx-font-weight: bold;
+}
+
+.chat-shell .secondary-button, .chat-shell .chat-tab {
+    -fx-background-color: #eef0f7;
+    -fx-text-fill: #1c2340;
+}
+
+.chat-shell .secondary-button:hover, .chat-shell .chat-tab:hover {
+    -fx-background-color: #dce0ec;
+}
+
+.chat-shell .primary-button, .chat-shell .chat-tab:selected {
+    -fx-background-color: #3f55d4;
+    -fx-text-fill: white;
+}
+
+.chat-shell .primary-button:hover {
+    -fx-background-color: #3447b4;
+}
+
+.chat-shell .contacts-scroll, .chat-shell .contacts-scroll > .viewport {
+    -fx-background-color: white;
+    -fx-border-color: transparent;
+}
+
+.chat-shell .contact-row {
+    -fx-background-color: white;
+    -fx-background-radius: 10px;
+    -fx-cursor: hand;
+}
+
+.chat-shell .contact-row:hover, .chat-shell .selected-row {
+    -fx-background-color: #eef0f7;
+}
+
+.chat-shell .avatar-text {
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
+
+.chat-shell .row-title, .chat-shell .contact-title, .chat-shell .empty-title {
+    -fx-font-weight: bold;
+}
+
+.chat-shell .contact-title, .chat-shell .empty-title {
+    -fx-font-size: 18px;
+}
+
+.chat-header, .chat-composer {
+    -fx-background-color: white;
+    -fx-padding: 15px 20px;
+}
+
+.chat-header {
+    -fx-border-color: transparent transparent #dce0ec transparent;
+}
+
+.chat-composer {
+    -fx-border-color: #dce0ec transparent transparent transparent;
+}
+
+.chat-shell .messages-scroll, .chat-shell .messages-scroll > .viewport {
+    -fx-background-color: #eef0f7;
+    -fx-border-color: transparent;
+}
+
+.chat-shell .empty-card {
+    -fx-background-color: white;
+    -fx-background-radius: 14px;
+    -fx-padding: 22px;
+}
+
+.chat-shell .message-bubble {
+    -fx-background-radius: 14px;
+    -fx-padding: 10px 14px;
+}
+
+.chat-shell .incoming-bubble {
+    -fx-background-color: white;
+}
+
+.chat-shell .outgoing-bubble {
+    -fx-background-color: #3f55d4;
+}
+
+.chat-shell .outgoing-bubble .bubble-text, .chat-shell .outgoing-bubble .bubble-status {
+    -fx-text-fill: white;
+}
+
+.chat-shell .bubble-status {
+    -fx-font-size: 10px;
+    -fx-text-fill: #666f8c;
+}

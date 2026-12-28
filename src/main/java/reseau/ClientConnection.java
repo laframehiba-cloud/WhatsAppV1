@@ -16,8 +16,12 @@ public class ClientConnection {
     private DataOutputStream output;
 
     public ClientConnection() {
-        this.serverAddress = "localhost";
-        this.port = 5000;
+        this("localhost", 5000);
+    }
+
+    public ClientConnection(String serverAddress, int port) {
+        this.serverAddress = serverAddress;
+        this.port = port;
     }
 
     public void connect() {
