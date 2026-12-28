@@ -80,6 +80,7 @@ public class ChatView extends BorderPane {
     private String selectedGroupId;
     private String searchText = "";
     private CallView activeCallView;
+    private IncomingCall pendingIncomingCall;
     private MeetingView activeMeetingView;
     private Stage chatStage;
     private Scene chatScene;
@@ -1227,7 +1228,13 @@ public class ChatView extends BorderPane {
             connectionStatus.setText("Call from " + caller + " declined while in a meeting.");
             return;
         }
-        if (activeCallView != null) return;
+        if (activeCallView != null) {
+            if (activeCallView.isCallEnded()) {
+                pendingIncomingCall = new IncomingCall(caller, callId, mediaType);
+                activeCallView.returnIfEnded();
+            }
+            return;
+        }
         showCallView(new CallView(client, username, caller, mediaType,
                 callId, this::returnToChat));
     }
@@ -1285,10 +1292,12 @@ public class ChatView extends BorderPane {
 
     private void showCallView(CallView callView) {
         activeCallView = callView;
+        callView.setOnSwitchCall((peer, type) ->
+                showCallView(new CallView(client, username, peer, type, null, this::returnToChat)));
         Stage stage = (Stage) getScene().getWindow();
         chatStage = stage;
         chatScene = stage.getScene();
-        stage.setScene(new Scene(callView, 760, 600));
+        stage.setScene(new Scene(callView, callView.isVideoCall() ? 1000 : 760, callView.isVideoCall() ? 650 : 600));
         stage.setTitle("WhatsAppV1 - Call");
         stage.centerOnScreen();
     }
@@ -1309,6 +1318,11 @@ public class ChatView extends BorderPane {
         if (previousScene != null) stage.setScene(previousScene);
         stage.setTitle("WhatsAppV1 - " + username);
         stage.centerOnScreen();
+        if (pendingIncomingCall != null) {
+            IncomingCall incoming = pendingIncomingCall;
+            pendingIncomingCall = null;
+            Platform.runLater(() -> showIncomingCall(incoming.caller(), incoming.id(), incoming.type()));
+        }
     }
 
     private static ReceivedFile readReceivedFile(Packet packet) {
@@ -1383,6 +1397,7 @@ public class ChatView extends BorderPane {
     }
 
     private record GroupCreation(String name, List<String> members) { }
+    private record IncomingCall(String caller, String id, String type) { }
     private record GroupInfo(String id, String name, String owner, List<String> memberNames) { }
     private record GroupEntry(java.time.Instant time, ChatEntry entry) { }
     private record ChatEntry(String sender, String content, boolean outgoing, String id, java.time.Instant time,
