@@ -1,3 +1,4 @@
+
 package services;
 
 import modele.Message;
@@ -7,11 +8,22 @@ import java.util.List;
 
 public class MessageService {
 
-    public void sendMessage(Message message, Conversation conversation) {
+    public boolean sendMessage(Message message, Conversation conversation) {
+
+        if (message == null || conversation == null) {
+            return false;
+        }
+
         conversation.addMessage(message);
+        return true;
     }
 
     public List<Message> getHistory(Conversation conversation) {
+
+        if (conversation == null) {
+            return List.of();
+        }
+
         return conversation.getMessages();
     }
 }

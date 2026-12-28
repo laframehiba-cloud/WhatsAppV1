@@ -24,4 +24,7 @@ public abstract class Conversation {
     public List<Message> getMessages() {
         return messages;
     }
+    public int getId() {
+        return id;
+    }
 }

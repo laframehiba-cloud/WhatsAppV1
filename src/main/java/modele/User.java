@@ -1,6 +1,8 @@
 
 package modele;
 
+import java.util.Objects;
+
 public class User {
 
     private int id;
@@ -23,5 +25,23 @@ public class User {
 
     public void setOnline(boolean online) {
         this.online = online;
+    }
+    public int getId() {
+        return id;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (!(obj instanceof User)) return false;
+
+        User user = (User) obj;
+        return id == user.id;
+    }
+
+    @Override
+    public int hashCode() {
+
+        return Objects.hash(id);
     }
 }

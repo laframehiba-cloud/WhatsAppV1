@@ -31,6 +31,7 @@ public class LoginView extends VBox {
     private final Button loginButton;
     private final Label messageLabel;
     private volatile Consumer<Packet> currentLoginListener;
+    private volatile Consumer<RuntimeException> currentDisconnectListener;
 
     public LoginView() {
         Label title = new Label("WhatsAppV1");
@@ -82,11 +83,26 @@ public class LoginView extends VBox {
         Consumer<Packet> loginListener = packet -> handleLoginPacket(
                 client, username, completed, packet);
         currentLoginListener = loginListener;
+        Consumer<RuntimeException> disconnectListener = error -> {
+            if (completed.compareAndSet(false, true)) {
+                Platform.runLater(() -> showLoginError(client, "The server disconnected."));
+            }
+        };
+        currentDisconnectListener = disconnectListener;
+        client.addDisconnectListener(disconnectListener);
 
         Thread connectionThread = new Thread(() -> {
             try {
                 client.connect();
+                if (completed.get()) {
+                    client.disconnect();
+                    return;
+                }
                 client.startListening(loginListener);
+                if (completed.get()) {
+                    client.disconnect();
+                    return;
+                }
                 client.login(username);
             } catch (RuntimeException e) {
                 if (completed.compareAndSet(false, true)) {
@@ -97,6 +113,12 @@ public class LoginView extends VBox {
         }, "WhatsApp-Login-Connect");
         connectionThread.setDaemon(true);
         connectionThread.start();
+        java.util.concurrent.CompletableFuture.delayedExecutor(10, java.util.concurrent.TimeUnit.SECONDS)
+                .execute(() -> {
+                    if (completed.compareAndSet(false, true)) {
+                        Platform.runLater(() -> showLoginError(client, "Login timed out. Please try again."));
+                    }
+                });
     }
 
     private void handleLoginPacket(ChatClient client, String username,
@@ -127,6 +149,9 @@ public class LoginView extends VBox {
         Consumer<Packet> listener = currentLoginListener;
         if (listener != null) client.removePacketListener(listener);
         currentLoginListener = null;
+        Consumer<RuntimeException> disconnectListener = currentDisconnectListener;
+        if (disconnectListener != null) client.removeDisconnectListener(disconnectListener);
+        currentDisconnectListener = null;
         Stage stage = (Stage) getScene().getWindow();
         stage.setScene(new Scene(chatView, 1000, 650));
         stage.setTitle("WhatsAppV1 - " + username);

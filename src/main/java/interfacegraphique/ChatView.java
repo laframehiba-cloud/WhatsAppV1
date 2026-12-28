@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -41,8 +42,12 @@ public class ChatView extends BorderPane {
     private final Map<String, List<ChatEntry>> conversations = new ConcurrentHashMap<>();
     private final Map<String, Label> previews = new ConcurrentHashMap<>();
     private final LinkedHashSet<String> onlineUsers = new LinkedHashSet<>();
+    private final Map<String, GroupInfo> groups = new LinkedHashMap<>();
+    private final Map<String, LinkedHashMap<String, GroupEntry>> groupMessages = new LinkedHashMap<>();
     private final ExecutorService networkExecutor;
     private final Consumer<Packet> packetListener = this::handlePacket;
+    private final Consumer<RuntimeException> disconnectListener = error ->
+            Platform.runLater(() -> this.connectionStatus.setText("Disconnected from the server."));
 
     private TextField messageField;
     private Label contactName;
@@ -51,12 +56,19 @@ public class ChatView extends BorderPane {
     private Label connectionStatus;
     private ScrollPane messagesScroll;
     private String selectedUser;
+    private String selectedGroupId;
     private String searchText = "";
     private CallView activeCallView;
+    private Stage chatStage;
+    private Scene chatScene;
 
     /** Keeps the original constructor usable by the existing CallView navigation. */
     public ChatView() {
         this(null, null, List.of());
+    }
+
+    public ChatView(ChatClient client) {
+        this(client, client == null ? null : client.getUsername(), List.of());
     }
 
     public ChatView(ChatClient client, String username, List<String> initialUsers) {
@@ -77,7 +89,16 @@ public class ChatView extends BorderPane {
         } else {
             connectionStatus.setText("Connection successful. Connected as " + username);
             try {
+                client.addDisconnectListener(disconnectListener);
                 client.addPacketListener(packetListener);
+                networkExecutor.execute(() -> {
+                    try {
+                        client.requestGroups();
+                    } catch (RuntimeException e) {
+                        Platform.runLater(() -> connectionStatus.setText(
+                                "Could not load groups: " + readableMessage(e)));
+                    }
+                });
             } catch (RuntimeException e) {
                 connectionStatus.setText("Network error: " + readableMessage(e));
             }
@@ -107,6 +128,11 @@ public class ChatView extends BorderPane {
         Label conversationTitle = new Label("Connected users");
         conversationTitle.setStyle("-fx-font-size: 18px; -fx-font-weight: bold;");
 
+        Button newGroupButton = new Button("+ New Group");
+        newGroupButton.setMaxWidth(Double.MAX_VALUE);
+        newGroupButton.setDisable(client == null);
+        newGroupButton.setOnAction(event -> createGroup());
+
         ScrollPane contactsScroll = new ScrollPane(conversationsList);
         contactsScroll.setFitToWidth(true);
         contactsScroll.setStyle("-fx-background-color: transparent;");
@@ -117,7 +143,7 @@ public class ChatView extends BorderPane {
         logoutButton.setOnAction(event -> logout());
 
         sidebar.getChildren().addAll(appTitle, connectionStatus, searchField,
-                conversationTitle, contactsScroll, logoutButton);
+                conversationTitle, newGroupButton, contactsScroll, logoutButton);
 
         Circle avatarCircle = new Circle(23, Color.web("#128C7E"));
         headerInitials = new Label("?");
@@ -187,6 +213,7 @@ public class ChatView extends BorderPane {
         conversationsList.getChildren().clear();
         previews.keySet().retainAll(onlineUsers);
         for (String user : onlineUsers) conversationsList.getChildren().add(createUserRow(user));
+        for (GroupInfo group : groups.values()) conversationsList.getChildren().add(createGroupRow(group));
         applyUserFilter();
 
         if (previousSelection != null) {
@@ -224,7 +251,72 @@ public class ChatView extends BorderPane {
         return row;
     }
 
+    private HBox createGroupRow(GroupInfo group) {
+        Label name = new Label("Group: " + group.name());
+        name.setStyle("-fx-font-weight: bold;");
+        HBox row = new HBox(name);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setPadding(new Insets(15));
+        row.setUserData(group);
+        row.setStyle("-fx-background-color: white; -fx-background-radius: 12;");
+        row.setOnMouseClicked(event -> selectGroup(group));
+        if (username != null && username.equals(group.owner())) {
+            MenuItem add = new MenuItem("Add member");
+            add.setOnAction(event -> changeGroupMember(group, true));
+            MenuItem remove = new MenuItem("Remove member");
+            remove.setOnAction(event -> changeGroupMember(group, false));
+            row.setOnContextMenuRequested(event ->
+                    new ContextMenu(add, remove).show(row, event.getScreenX(), event.getScreenY()));
+        }
+        return row;
+    }
+
+    private void changeGroupMember(GroupInfo group, boolean add) {
+        List<String> choices = add
+                ? onlineUsers.stream().filter(user -> !group.memberNames().contains(user)).toList()
+                : group.memberNames().stream().filter(user -> !user.equals(username)).toList();
+        if (choices.isEmpty()) {
+            connectionStatus.setText(add ? "No online users available to add." : "No members to remove.");
+            return;
+        }
+        ChoiceDialog<String> dialog = new ChoiceDialog<>(choices.get(0), choices);
+        dialog.setTitle(add ? "Add member" : "Remove member");
+        dialog.setHeaderText(group.name());
+        dialog.setContentText("Choose a user:");
+        dialog.showAndWait().ifPresent(user -> networkExecutor.execute(() -> {
+            try {
+                if (add) client.addGroupMember(group.id(), user);
+                else client.removeGroupMember(group.id(), user);
+            } catch (RuntimeException e) {
+                Platform.runLater(() -> connectionStatus.setText(
+                        "Could not update group: " + readableMessage(e)));
+            }
+        }));
+    }
+
+    private void selectGroup(GroupInfo group) {
+        selectedUser = null;
+        selectedGroupId = group.id();
+        contactName.setText(group.name());
+        headerInitials.setText(initials(group.name()));
+        contactStatus.setText(group.memberNames().size() + " members");
+        renderConversation();
+        requestGroupPage(group.id(), 0);
+    }
+
+    private void requestGroupPage(String groupId, int offset) {
+        networkExecutor.execute(() -> {
+            try {
+                client.requestGroupHistory(groupId, offset, 100);
+            } catch (RuntimeException e) {
+                Platform.runLater(() -> connectionStatus.setText(
+                        "Could not load group history: " + readableMessage(e)));
+            }
+        });
+    }
+
     private void selectUser(String user) {
+        selectedGroupId = null;
         selectedUser = user;
         contactName.setText(user);
         headerInitials.setText(initials(user));
@@ -235,8 +327,11 @@ public class ChatView extends BorderPane {
 
     private void applyUserFilter() {
         for (var node : conversationsList.getChildren()) {
-            if (node instanceof HBox row && row.getUserData() instanceof String user) {
-                boolean matches = user.toLowerCase().contains(searchText);
+            if (node instanceof HBox row) {
+                Object data = row.getUserData();
+                String name = data instanceof String user ? user
+                        : data instanceof GroupInfo group ? group.name() : "";
+                boolean matches = name.toLowerCase().contains(searchText);
                 row.setVisible(matches);
                 row.setManaged(matches);
             }
@@ -247,6 +342,19 @@ public class ChatView extends BorderPane {
         String recipient = selectedUser;
         String content = messageField.getText().trim();
         if (content.isEmpty()) return;
+        if (client != null && selectedGroupId != null) {
+            String groupId = selectedGroupId;
+            messageField.clear();
+            networkExecutor.execute(() -> {
+                try {
+                    client.sendGroupMessage(groupId, content);
+                } catch (RuntimeException e) {
+                    Platform.runLater(() -> connectionStatus.setText(
+                            "Group message was not sent: " + readableMessage(e)));
+                }
+            });
+            return;
+        }
         if (client == null || recipient == null) {
             connectionStatus.setText("Select an online user before sending a message.");
             return;
@@ -288,6 +396,61 @@ public class ChatView extends BorderPane {
             if (caller != null && callId != null && mediaType != null) {
                 Platform.runLater(() -> showIncomingCall(caller, callId, mediaType));
             }
+        } else if (packet.getType() == PacketType.GROUP_LIST) {
+            JsonObject body = readObject(packet);
+            if (body == null || !body.has("groups") || !body.get("groups").isJsonArray()) return;
+            List<GroupInfo> received = new ArrayList<>();
+            for (JsonElement item : body.getAsJsonArray("groups")) {
+                if (!item.isJsonObject()) continue;
+                JsonObject group = item.getAsJsonObject();
+                String id = stringValue(group, "groupId");
+                String name = stringValue(group, "name");
+                if (id != null && name != null) {
+                    List<String> members = new ArrayList<>();
+                    if (group.has("members") && group.get("members").isJsonArray()) {
+                        for (JsonElement member : group.getAsJsonArray("members")) {
+                            if (member.isJsonPrimitive()) members.add(member.getAsString());
+                        }
+                    }
+                    received.add(new GroupInfo(id, name, stringValue(group, "owner"), List.copyOf(members)));
+                }
+            }
+            Platform.runLater(() -> {
+                groups.clear();
+                for (GroupInfo group : received) groups.put(group.id(), group);
+                if (selectedGroupId != null && !groups.containsKey(selectedGroupId)) {
+                    selectedGroupId = null;
+                    contactName.setText("Select a user");
+                    headerInitials.setText("?");
+                    contactStatus.setText("Choose someone to chat");
+                    renderConversation();
+                }
+                updateUsers(new ArrayList<>(onlineUsers));
+            });
+        } else if (packet.getType() == PacketType.GROUP_MEMBER_UPDATED) {
+            networkExecutor.execute(() -> {
+                try {
+                    client.requestGroups();
+                } catch (RuntimeException e) {
+                    Platform.runLater(() -> connectionStatus.setText(
+                            "Could not refresh groups: " + readableMessage(e)));
+                }
+            });
+        } else if (packet.getType() == PacketType.GROUP_MESSAGE) {
+            JsonObject body = readObject(packet);
+            if (body != null) Platform.runLater(() -> addGroupMessage(body));
+        } else if (packet.getType() == PacketType.GROUP_HISTORY) {
+            JsonObject body = readObject(packet);
+            if (body == null || !body.has("messages") || !body.get("messages").isJsonArray()) return;
+            Platform.runLater(() -> {
+                JsonArray messages = body.getAsJsonArray("messages");
+                for (JsonElement item : messages) {
+                    if (item.isJsonObject()) addGroupMessage(item.getAsJsonObject());
+                }
+                String id = stringValue(body, "groupId");
+                int offset = body.has("offset") ? body.get("offset").getAsInt() : 0;
+                if (id != null && messages.size() == 100) requestGroupPage(id, offset + 100);
+            });
         } else if (packet.getType() == PacketType.USER_LIST) {
             List<String> users = readUsers(packet);
             Platform.runLater(() -> updateUsers(users));
@@ -318,6 +481,23 @@ public class ChatView extends BorderPane {
         }
     }
 
+    private void addGroupMessage(JsonObject body) {
+        String groupId = stringValue(body, "groupId");
+        String id = stringValue(body, "messageId");
+        String from = stringValue(body, "from");
+        String content = stringValue(body, "content");
+        if (groupId == null || id == null || from == null || content == null) return;
+        java.time.Instant time;
+        try {
+            time = java.time.Instant.parse(stringValue(body, "timestamp"));
+        } catch (RuntimeException e) {
+            time = java.time.Instant.EPOCH;
+        }
+        groupMessages.computeIfAbsent(groupId, ignored -> new LinkedHashMap<>())
+                .putIfAbsent(id, new GroupEntry(time, new ChatEntry(from, content, from.equals(username))));
+        if (groupId.equals(selectedGroupId)) renderConversation();
+    }
+
     private void addMessage(String peer, ChatEntry entry) {
         conversations.computeIfAbsent(peer, ignored -> new ArrayList<>()).add(entry);
         if (peer.equals(selectedUser)) renderConversation();
@@ -325,11 +505,16 @@ public class ChatView extends BorderPane {
 
     private void renderConversation() {
         messagesBox.getChildren().clear();
-        if (selectedUser == null) {
-            messagesBox.getChildren().add(new Label("Select a connected user to start chatting."));
+        if (selectedUser == null && selectedGroupId == null) {
+            messagesBox.getChildren().add(new Label("Select a connected user or group to start chatting."));
             return;
         }
-        for (ChatEntry entry : conversations.getOrDefault(selectedUser, List.of())) {
+        Iterable<ChatEntry> entries = selectedGroupId == null
+                ? conversations.getOrDefault(selectedUser, List.of())
+                : groupMessages.getOrDefault(selectedGroupId, new LinkedHashMap<>()).values().stream()
+                        .sorted(java.util.Comparator.comparing(GroupEntry::time))
+                        .map(GroupEntry::entry).toList();
+        for (ChatEntry entry : entries) {
             Label message = new Label((entry.outgoing() ? "You" : entry.sender()) + ": " + entry.content());
             message.setWrapText(true);
             message.setMaxWidth(560);
@@ -352,6 +537,7 @@ public class ChatView extends BorderPane {
     private void logout() {
         if (client != null) {
             client.removePacketListener(packetListener);
+            client.removeDisconnectListener(disconnectListener);
             networkExecutor.execute(() -> {
                 try {
                     if (client.isConnected()) client.send(new Packet(PacketType.LOGOUT, new byte[0]));
@@ -403,6 +589,24 @@ public class ChatView extends BorderPane {
         });
     }
 
+    private void createGroup() {
+        if (client == null) return;
+        TextInputDialog dialog = new TextInputDialog();
+        dialog.setTitle("Create Group");
+        dialog.setHeaderText("Create a new group");
+        dialog.setContentText("Group name:");
+        dialog.showAndWait().map(String::trim).filter(name -> !name.isEmpty())
+                .ifPresent(name -> networkExecutor.execute(() -> {
+                    try {
+                        client.createGroup(name);
+                        Platform.runLater(() -> connectionStatus.setText("Creating group..."));
+                    } catch (RuntimeException e) {
+                        Platform.runLater(() -> connectionStatus.setText(
+                                "Could not create group: " + readableMessage(e)));
+                    }
+                }));
+    }
+
     private void openCall(String mediaType) {
         if (client == null || selectedUser == null) {
             connectionStatus.setText("Select an online user before starting a call.");
@@ -425,6 +629,8 @@ public class ChatView extends BorderPane {
     private void showCallView(CallView callView) {
         activeCallView = callView;
         Stage stage = (Stage) getScene().getWindow();
+        chatStage = stage;
+        chatScene = stage.getScene();
         stage.setScene(new Scene(callView, 760, 600));
         stage.setTitle("WhatsAppV1 - Call");
         stage.centerOnScreen();
@@ -432,8 +638,12 @@ public class ChatView extends BorderPane {
 
     private void returnToChat() {
         activeCallView = null;
-        Stage stage = (Stage) getScene().getWindow();
-        stage.setScene(new Scene(this, 1000, 650));
+        Stage stage = chatStage;
+        if (stage == null) return;
+        Scene previousScene = chatScene;
+        chatStage = null;
+        chatScene = null;
+        if (previousScene != null) stage.setScene(previousScene);
         stage.setTitle("WhatsAppV1 - " + username);
         stage.centerOnScreen();
     }
@@ -508,6 +718,8 @@ public class ChatView extends BorderPane {
         return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
     }
 
+    private record GroupInfo(String id, String name, String owner, List<String> memberNames) { }
+    private record GroupEntry(java.time.Instant time, ChatEntry entry) { }
     private record ChatEntry(String sender, String content, boolean outgoing) { }
     private record ReceivedFile(String sender, String recipient, String fileName) { }
 }

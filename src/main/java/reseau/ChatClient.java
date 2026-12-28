@@ -20,6 +20,8 @@ public class ChatClient {
     private volatile String username;
     private final CopyOnWriteArrayList<Consumer<Packet>> packetListeners =
             new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<Consumer<RuntimeException>> disconnectListeners =
+            new CopyOnWriteArrayList<>();
 
     public ChatClient() {
         connection = new ClientConnection();
@@ -308,6 +310,14 @@ public class ChatClient {
         packetListeners.remove(listener);
     }
 
+    public void addDisconnectListener(Consumer<RuntimeException> listener) {
+        disconnectListeners.addIfAbsent(java.util.Objects.requireNonNull(listener));
+    }
+
+    public void removeDisconnectListener(Consumer<RuntimeException> listener) {
+        disconnectListeners.remove(listener);
+    }
+
     // Arrêter l'écoute
     public void stopListening() {
         listening = false;
@@ -318,6 +328,7 @@ public class ChatClient {
 
         stopListening();
         packetListeners.clear();
+        disconnectListeners.clear();
 
         if (connection != null) {
             connection.disconnect();

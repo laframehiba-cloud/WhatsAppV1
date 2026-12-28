@@ -11,4 +11,11 @@ public class PrivateConversation extends Conversation {
         this.user1 = user1;
         this.user2 = user2;
     }
+    public User getUser1() {
+        return user1;
+    }
+
+    public User getUser2() {
+        return user2;
+    }
 }

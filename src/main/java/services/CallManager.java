@@ -19,6 +19,10 @@ public class CallManager {
 
     public void startCall(User caller, User receiver, CallType type) {
 
+        if (caller == null || receiver == null || type == null) {
+            return;
+        }
+
         Call call = new Call(nextCallId, type, caller, receiver);
 
         calls.add(call);
