@@ -318,7 +318,7 @@ public class CallView extends VBox {
         return tile;
     }
 
-    /** Entry point for a local-frame callback once the media layer exposes one. */
+    /** Displays frames from the existing capture session on the JavaFX thread. */
     public void displayLocalFrame(byte[] jpeg) {
         if (!disposed && videoEnabled && "VIDEO".equals(mediaType)) localVideo.display(jpeg);
     }
@@ -658,7 +658,7 @@ public class CallView extends VBox {
 
     private void updateLocalVideoStatus() {
         if (localVideoStatus != null) {
-            localVideoStatus.setText(videoEnabled ? "Camera on · preview unavailable" : "Camera off");
+            localVideoStatus.setText(videoEnabled ? "Camera on" : "Camera off");
         }
     }
 
@@ -794,6 +794,11 @@ public class CallView extends VBox {
                         public void onVideo(String from, byte[] jpegFrame) {
                             lastRemoteFrameAt = System.nanoTime();
                             remoteVideo.display(jpegFrame);
+                        }
+
+                        @Override
+                        public void onLocalVideo(byte[] jpegFrame) {
+                            Platform.runLater(() -> displayLocalFrame(jpegFrame));
                         }
 
                         @Override

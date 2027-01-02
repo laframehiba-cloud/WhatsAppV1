@@ -17,7 +17,6 @@ import medias.MeetingMediaSession;
 import medias.VideoPlayer;
 import reseau.ChatClient;
 
-import java.net.InetAddress;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -158,8 +157,14 @@ public final class MeetingView extends BorderPane {
         cameraButton.setDisable(true);
         mediaExecutor.execute(() -> {
             try {
-                MeetingMediaSession session = new MeetingMediaSession(InetAddress.getLoopbackAddress(), udpPort,
+                MeetingMediaSession session = new MeetingMediaSession(client, udpPort,
                         meetingId, username, token, new MeetingMediaSession.Listener() {
+                    @Override public void onLocalVideo(byte[] jpeg) {
+                        Platform.runLater(() -> {
+                            ParticipantTile self = participants.get(username);
+                            if (!closed && cameraOn && self != null) self.showFrame(jpeg);
+                        });
+                    }
                     @Override public void onVideo(String from, byte[] jpeg) {
                         Platform.runLater(() -> {
                             ParticipantTile tile = participants.get(from);
@@ -244,7 +249,10 @@ public final class MeetingView extends BorderPane {
         micButton.setDisable(closed || changingDevice || media == null);
         cameraButton.setDisable(closed || changingDevice || media == null);
         ParticipantTile self = participants.get(username);
-        if (self != null) self.setLocalStatus(micOn, cameraOn);
+        if (self != null) {
+            if (!cameraOn) self.clearFrame();
+            self.setLocalStatus(micOn, cameraOn);
+        }
     }
 
     public void ended() { closeMeeting(null); }
@@ -321,14 +329,18 @@ public final class MeetingView extends BorderPane {
         void showFrame(byte[] jpeg) {
             lastFrameAt = System.nanoTime();
             player.display(jpeg);
-            detail.setText("Video");
+            if (this != participants.get(username)) detail.setText("Video");
         }
         void expireFrame() {
             if (lastFrameAt != 0 && System.nanoTime() - lastFrameAt > 4_000_000_000L) {
-                lastFrameAt = 0;
-                player.getImageView().setImage(null);
-                detail.setText("Camera off");
+                clearFrame();
+                if (this == participants.get(username)) setLocalStatus(micOn, cameraOn);
+                else detail.setText("Camera off");
             }
+        }
+        void clearFrame() {
+            lastFrameAt = 0;
+            player.getImageView().setImage(null);
         }
         void setLocalStatus(boolean mic, boolean camera) {
             detail.setText((mic ? "Mic on" : "Muted") + " · " + (camera ? "Camera on" : "Camera off"));
