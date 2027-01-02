@@ -320,7 +320,9 @@ public class CallView extends VBox {
 
     /** Displays frames from the existing capture session on the JavaFX thread. */
     public void displayLocalFrame(byte[] jpeg) {
-        if (!disposed && videoEnabled && "VIDEO".equals(mediaType)) localVideo.display(jpeg);
+        if (!disposed && callActive && videoEnabled && "VIDEO".equals(mediaType)) {
+            VideoFrameDisplay.show(localVideo.getImageView(), jpeg);
+        }
     }
 
     private static void styleVideoButton(Button button, String kind) {
@@ -636,7 +638,7 @@ public class CallView extends VBox {
                     );
                     setControlOff(cameraButton, !enable);
                     if ("VIDEO".equals(mediaType)) styleVideoButton(cameraButton, enable ? "normal" : "off");
-                    if (!enable) localVideo.stop();
+                    if (!enable) localVideo.getImageView().setImage(null);
                     updateLocalVideoStatus();
                     cameraButton.setDisable(false);
                 });
@@ -791,14 +793,17 @@ public class CallView extends VBox {
                     new CallMediaSession.Listener() {
 
                         @Override
-                        public void onVideo(String from, byte[] jpegFrame) {
-                            lastRemoteFrameAt = System.nanoTime();
-                            remoteVideo.display(jpegFrame);
+                        public void onLocalVideo(byte[] jpegFrame) {
+                            Platform.runLater(() -> displayLocalFrame(jpegFrame));
                         }
 
                         @Override
-                        public void onLocalVideo(byte[] jpegFrame) {
-                            Platform.runLater(() -> displayLocalFrame(jpegFrame));
+                        public void onVideo(String from, byte[] jpegFrame) {
+                            Platform.runLater(() -> {
+                                if (disposed || !callActive) return;
+                                lastRemoteFrameAt = System.nanoTime();
+                                VideoFrameDisplay.show(remoteVideo.getImageView(), jpegFrame);
+                            });
                         }
 
                         @Override

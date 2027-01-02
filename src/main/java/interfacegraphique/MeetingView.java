@@ -328,7 +328,7 @@ public final class MeetingView extends BorderPane {
 
         void showFrame(byte[] jpeg) {
             lastFrameAt = System.nanoTime();
-            player.display(jpeg);
+            VideoFrameDisplay.show(player.getImageView(), jpeg);
             if (this != participants.get(username)) detail.setText("Video");
         }
         void expireFrame() {

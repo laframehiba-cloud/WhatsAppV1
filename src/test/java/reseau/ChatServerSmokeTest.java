@@ -8,10 +8,14 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 /** Run with a Java 21+ classpath containing the project classes and Gson. */
 public final class ChatServerSmokeTest {
     public static void main(String[] args) throws Exception {
+        var directory = Files.createTempDirectory("whatsapp-server-smoke");
+        var accounts = directory.resolve("accounts.properties");
+        System.setProperty("whatsapp.accounts", accounts.toString());
         ChatServer server = new ChatServer(0, 0);
         Thread serverThread = new Thread(server::start, "SmokeTest-Server");
         serverThread.setDaemon(true);
@@ -26,11 +30,9 @@ public final class ChatServerSmokeTest {
             try (Peer alice = new Peer(server.getPort());
                  Peer bob = new Peer(server.getPort());
                  Peer duplicate = new Peer(server.getPort())) {
-                alice.send(PacketType.LOGIN, "username", "Alice");
-                alice.await(PacketType.USER_LIST);
-                bob.send(PacketType.LOGIN, "username", "Bob");
-                bob.await(PacketType.USER_LIST);
-                duplicate.send(PacketType.LOGIN, "username", "Alice");
+                alice.login("Alice", true);
+                bob.login("Bob", true);
+                duplicate.login("Alice", false);
                 duplicate.await(PacketType.ERROR);
 
                 alice.send(PacketType.GROUP_CREATE, "name", "Test group");
@@ -69,6 +71,8 @@ public final class ChatServerSmokeTest {
         } finally {
             server.stop();
             serverThread.join(2000);
+            Files.deleteIfExists(accounts);
+            Files.deleteIfExists(directory);
         }
     }
 
@@ -82,6 +86,19 @@ public final class ChatServerSmokeTest {
             socket.setSoTimeout(5000);
             input = new DataInputStream(socket.getInputStream());
             output = new DataOutputStream(socket.getOutputStream());
+        }
+
+        void login(String username, boolean register) throws IOException {
+            JsonObject body = new JsonObject();
+            body.addProperty("username", username);
+            body.addProperty("password", "smoke-test-password");
+            body.addProperty("register", register);
+            byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+            output.writeUTF(PacketType.LOGIN.name());
+            output.writeInt(payload.length);
+            output.write(payload);
+            output.flush();
+            if (register) await(PacketType.LOGIN_OK);
         }
 
         void send(PacketType type, String... fields) throws IOException {
